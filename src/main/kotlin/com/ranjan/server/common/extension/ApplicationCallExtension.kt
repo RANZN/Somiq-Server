@@ -54,11 +54,9 @@ fun ApplicationCall.getUserIdAndViewerId(): Pair<UUID, UUID?> {
 fun ApplicationCall.baseUrl(): String {
     val headers = request.headers
 
-    val isForwarded = headers["X-Forwarded-Proto"] != null || headers["X-Forwarded-Host"] != null
     val scheme = headers["X-Forwarded-Proto"] ?: request.origin.scheme
-    val host = headers["X-Forwarded-Host"]?.substringBefore(':') ?: request.host()
+    val host = headers["X-Forwarded-Host"] ?: request.host()
     val forwardedPort = headers["X-Forwarded-Port"]?.toIntOrNull()
-        ?: headers["X-Forwarded-Host"]?.substringAfter(':', "")?.toIntOrNull()
 
     val defaultPort = if (scheme.equals("https", ignoreCase = true)) 443 else 80
 
@@ -66,11 +64,9 @@ fun ApplicationCall.baseUrl(): String {
         append(scheme)
         append("://")
         append(host)
-        if (isForwarded) {
-            forwardedPort?.takeUnless { it == defaultPort }?.let { append(":$it") }
-        } else {
-            request.port().takeUnless { it == defaultPort }?.let { append(":$it") }
-        }
+        forwardedPort
+            ?.takeUnless { it == defaultPort }
+            ?.let { append(":$it") }
     }
 }
 
