@@ -3,11 +3,15 @@ package com.ranjan.server.reel
 import com.ranjan.core.model.ErrorResponse
 import com.ranjan.core.exception.ForbiddenException
 import com.ranjan.core.exception.ResourceNotFoundException
+import com.ranjan.core.storage.MediaStorageService
 import com.ranjan.domain.common.model.PaginationRequest
 import com.ranjan.domain.reel.model.*
 import com.ranjan.domain.reel.usecase.*
+import com.ranjan.server.common.extension.baseUrl
 import com.ranjan.server.common.extension.userId
 import com.ranjan.server.common.extension.userIdOrNull
+import com.ranjan.server.common.mapper.mapItems
+import com.ranjan.server.common.mapper.withAbsoluteUrls
 import io.ktor.http.HttpStatusCode
 import io.ktor.server.application.ApplicationCall
 import io.ktor.server.request.receive
@@ -22,6 +26,7 @@ class ReelController(
     private val toggleLikeUseCase: ToggleReelLikeUseCase,
     private val toggleBookmarkUseCase: ToggleReelBookmarkUseCase,
     private val recordViewUseCase: RecordReelViewUseCase,
+    private val mediaStorageService: MediaStorageService,
 ) {
 
     suspend fun getReels(call: ApplicationCall) {
@@ -35,8 +40,9 @@ class ReelController(
 
         val result = getReelsUseCase.execute(userId, pagination)
 
-        result.onSuccess {
-            call.respond(HttpStatusCode.OK, it)
+        result.onSuccess { page ->
+            val baseUrl = call.baseUrl()
+            call.respond(HttpStatusCode.OK, page.mapItems { it.withAbsoluteUrls(baseUrl, mediaStorageService) })
         }.onFailure {
             call.respond(
                 HttpStatusCode.InternalServerError,
@@ -60,7 +66,7 @@ class ReelController(
         val result = getReelByIdUseCase.execute(reelId)
 
         result.onSuccess {
-            call.respond(HttpStatusCode.OK, it)
+            call.respond(HttpStatusCode.OK, it.withAbsoluteUrls(call.baseUrl(), mediaStorageService))
         }.onFailure { ex ->
             when (ex) {
                 is ResourceNotFoundException -> throw ex
@@ -94,7 +100,7 @@ class ReelController(
         val result = createReelUseCase.execute(userId, reelRequest)
 
         result.onSuccess {
-            call.respond(HttpStatusCode.Created, it)
+            call.respond(HttpStatusCode.Created, it.withAbsoluteUrls(call.baseUrl(), mediaStorageService))
         }.onFailure { ex ->
             call.respond(
                 HttpStatusCode.InternalServerError,
@@ -130,7 +136,7 @@ class ReelController(
         val result = updateReelUseCase.execute(userId, reelId, updateRequest)
 
         result.onSuccess {
-            call.respond(HttpStatusCode.OK, it)
+            call.respond(HttpStatusCode.OK, it.withAbsoluteUrls(call.baseUrl(), mediaStorageService))
         }.onFailure { ex ->
             when (ex) {
                 is ForbiddenException, is ResourceNotFoundException -> throw ex
@@ -190,7 +196,7 @@ class ReelController(
         val result = toggleLikeUseCase.execute(userId, reelId)
 
         result.onSuccess {
-            call.respond(HttpStatusCode.OK, it)
+            call.respond(HttpStatusCode.OK, it.withAbsoluteUrls(call.baseUrl(), mediaStorageService))
         }.onFailure {
             call.respond(
                 HttpStatusCode.InternalServerError,
@@ -216,7 +222,7 @@ class ReelController(
         val result = toggleBookmarkUseCase.execute(userId, reelId)
 
         result.onSuccess {
-            call.respond(HttpStatusCode.OK, it)
+            call.respond(HttpStatusCode.OK, it.withAbsoluteUrls(call.baseUrl(), mediaStorageService))
         }.onFailure {
             call.respond(
                 HttpStatusCode.InternalServerError,

@@ -4,7 +4,9 @@ import com.ranjan.core.util.FileFormatDetector
 
 class MagicByteFileFormatDetector : FileFormatDetector {
 
-    override fun detectExtension(bytes: ByteArray): String {
+    override fun detectExtension(bytes: ByteArray): String = detectExtensionOrNull(bytes) ?: "jpg"
+
+    override fun detectExtensionOrNull(bytes: ByteArray): String? {
         if (bytes.size > 8) {
             // PNG signature
             if (bytes[0] == 0x89.toByte() && bytes[1] == 0x50.toByte() && bytes[2] == 0x4E.toByte()) {
@@ -35,6 +37,6 @@ class MagicByteFileFormatDetector : FileFormatDetector {
                 }
             }
         }
-        return "jpg"
+        return null
     }
 }

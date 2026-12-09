@@ -100,8 +100,13 @@ class AppConfigTest {
 
     @Test
     fun `test storage reads Stratus with OAuth settings`() {
-        val storage = assertIs<StorageConfig.Stratus>(AppConfig.from(testConfig(*stratusValues)).storage)
+        val storage = assertIs<StorageConfig.Stratus>(
+            AppConfig.from(
+                testConfig(*stratusValues, "storage.stratus.projectId" to "123456789")
+            ).storage
+        )
         assertEquals("https://somiq-uploads-development.zohostratus.in", storage.bucketUrl)
+        assertEquals("123456789", storage.projectId)
         assertEquals("client-id", storage.oauth.clientId)
         assertEquals("https://accounts.zoho.in", storage.oauth.accountsUrl)
     }

@@ -15,5 +15,13 @@ fun Application.configureSecurity(config: JwtConfig) {
                 else null
             }
         }
+        jwt(JwtConfig.SIGNUP_NAME) {
+            verifier(config.signupVerifier)
+            validate { credential ->
+                val phone = credential.payload.getClaim(JwtConfig.Claims.PHONE).asString()
+                if (phone != null) JWTPrincipal(credential.payload)
+                else null
+            }
+        }
     }
 }

@@ -20,6 +20,7 @@ import io.ktor.server.application.*
 import io.ktor.server.request.*
 import io.ktor.server.response.*
 import io.ktor.utils.io.jvm.javaio.*
+import org.slf4j.LoggerFactory
 import java.util.*
 
 class PostController(
@@ -35,6 +36,7 @@ class PostController(
     private val mediaStorageService: MediaStorageService,
     private val timeProvider: TimeProvider,
 ) {
+    private val logger = LoggerFactory.getLogger(PostController::class.java)
 
     // ---------------------------------------------------------
     // GET /v1/posts  (optional ?authorId= for user's posts)
@@ -162,16 +164,21 @@ class PostController(
                             part.dispose()
                         }
                         is PartData.FileItem -> {
-                            val ext = part.getExtension()
-                            val fileName = part.provider().toInputStream().use { stream ->
-                                mediaStorageService.saveStream(stream, ext, subDir)
+                            try {
+                                val ext = part.getExtension()
+                                val fileName = part.provider().toInputStream().use { stream ->
+                                    mediaStorageService.saveStream(stream, ext, subDir)
+                                }
+                                urls.add("uploads/$subDir/$fileName")
+                            } finally {
+                                part.dispose()
                             }
-                            urls.add("uploads/$subDir/$fileName")
                         }
                         else -> part.dispose()
                     }
                 }
             } catch (e: Exception) {
+                logger.error("CreatePost multipart upload failed for userId={}, subDir={}", userId, subDir, e)
                 errorMessage = e.message ?: "File upload failed"
             }
 

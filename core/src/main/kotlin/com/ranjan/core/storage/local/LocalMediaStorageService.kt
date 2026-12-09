@@ -1,19 +1,24 @@
 package com.ranjan.core.storage.local
 
+import com.ranjan.core.storage.MediaFetchResult
 import com.ranjan.core.storage.MediaStorageService
 import com.ranjan.core.storage.StorageUrlResolver
 import com.ranjan.core.util.FileFormatDetector
+import com.ranjan.core.util.MimeTypeResolver
+import com.ranjan.core.util.impl.DefaultMimeTypeResolver
 import com.ranjan.core.util.impl.MagicByteFileFormatDetector
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.io.FileNotFoundException
 import java.io.InputStream
 import java.util.UUID
 
 class LocalMediaStorageService(
     private val uploadsDir: String = DEFAULT_UPLOADS_DIR,
     private val urlResolver: StorageUrlResolver = LocalStorageUrlResolver(uploadsDir),
-    private val fileFormatDetector: FileFormatDetector = MagicByteFileFormatDetector()
+    private val fileFormatDetector: FileFormatDetector = MagicByteFileFormatDetector(),
+    private val mimeTypeResolver: MimeTypeResolver = DefaultMimeTypeResolver()
 ) : MediaStorageService {
     companion object {
         const val DEFAULT_UPLOADS_DIR = "uploads"
@@ -68,6 +73,16 @@ class LocalMediaStorageService(
 
     override suspend fun getFileBytes(subDir: String, fileName: String): ByteArray = withContext(Dispatchers.IO) {
         File(File(uploadsDir, subDir), fileName).readBytes()
+    }
+
+    override suspend fun fetchObject(objectKey: String): MediaFetchResult = withContext(Dispatchers.IO) {
+        val baseDir = File(uploadsDir).canonicalFile
+        val target = File(baseDir, objectKey.trimStart('/')).canonicalFile
+        if (!target.path.startsWith(baseDir.path + File.separator) || !target.isFile) {
+            throw FileNotFoundException("Media not found: $objectKey")
+        }
+        val ext = target.extension
+        MediaFetchResult.Bytes(target.readBytes(), mimeTypeResolver.resolveContentType(ext))
     }
 
     override fun getUrlForFile(baseUrl: String, subDir: String, fileName: String): String {

@@ -55,6 +55,7 @@ data class JwtConfig(
     companion object {
         /** Name of the Ktor authentication provider, used by `authenticate(JwtConfig.NAME)`. */
         const val NAME = "auth-jwt"
+        const val SIGNUP_NAME = "signup-jwt"
     }
 
     object Claims {
