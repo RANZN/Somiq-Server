@@ -38,6 +38,7 @@ import com.ranjan.domain.comment.usecase.DeleteCommentUseCase
 import com.ranjan.domain.comment.usecase.GetCommentsUseCase
 import com.ranjan.domain.comment.usecase.ToggleCommentLikeUseCase
 import com.ranjan.domain.comment.usecase.UpdateCommentUseCase
+import com.ranjan.domain.media.usecase.UploadMediaUseCase
 import com.ranjan.domain.notification.usecase.GetNotificationsUseCase
 import com.ranjan.domain.notification.usecase.GetUnreadCountUseCase
 import com.ranjan.domain.notification.usecase.MarkAllNotificationsReadUseCase
@@ -108,4 +109,6 @@ val domainModule = module {
     factoryOf(::GetProfileUseCase)
     factoryOf(::UpdateProfileUseCase)
     factoryOf(::ToggleFollowUseCase)
+
+    factoryOf(::UploadMediaUseCase)
 }

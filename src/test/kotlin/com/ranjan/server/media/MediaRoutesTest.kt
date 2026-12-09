@@ -5,13 +5,16 @@ import com.ranjan.core.config.StorageConfig
 import com.ranjan.core.plugin.configureSecurity
 import com.ranjan.core.plugin.configureSerialization
 import com.ranjan.core.storage.MediaFetchResult
+import com.ranjan.core.storage.MediaPaths
 import com.ranjan.core.storage.MediaStorageService
 import com.ranjan.core.storage.stratus.StratusHttpException
 import com.ranjan.core.util.TimeProvider
+import com.ranjan.data.auth.service.JwtAuthTokenService
 import com.ranjan.data.auth.service.JwtSignupTokenService
 import com.ranjan.domain.auth.repository.UserRepository
 import com.ranjan.domain.auth.services.SignupTokenService
 import com.ranjan.domain.common.model.User
+import com.ranjan.domain.media.usecase.UploadMediaUseCase
 import io.ktor.client.request.forms.formData
 import io.ktor.client.request.forms.submitFormWithBinaryData
 import io.ktor.client.request.get
@@ -30,28 +33,35 @@ import java.io.InputStream
 import java.util.UUID
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.minutes
 
 class MediaRoutesTest {
 
+    private val loggedInUser = User(
+        userId = UUID.fromString("11111111-1111-1111-1111-111111111111"),
+        name = "Ranjan",
+        username = "ranjan"
+    )
+
     private fun testAppWithStorage(
         fetchHandler: suspend (String) -> MediaFetchResult,
-        block: suspend io.ktor.server.testing.ApplicationTestBuilder.(signupToken: String) -> Unit
+        block: suspend io.ktor.server.testing.ApplicationTestBuilder.(signupToken: String, accessToken: String) -> Unit
     ) = testApplication {
         val storageService = object : MediaStorageService {
             override suspend fun saveStream(inputStream: InputStream, ext: String, subDir: String) = "x.jpg"
             override suspend fun saveBytes(bytes: ByteArray, subDir: String) = "x.jpg"
             override suspend fun getFileBytes(subDir: String, fileName: String) = ByteArray(0)
             override suspend fun fetchObject(objectKey: String) = fetchHandler(objectKey)
-            override fun getUrlForFile(baseUrl: String, subDir: String, fileName: String) = "$baseUrl/uploads/$subDir/$fileName"
-            override fun getUrlForRelativePath(baseUrl: String, relativePath: String) = relativePath
+            override fun getUrlForFile(subDir: String, fileName: String) = MediaPaths.publicPath(subDir, fileName)
         }
         val userRepo = object : UserRepository {
             override suspend fun findByEmail(email: String): User? = null
             override suspend fun findByPhone(phone: String): User? = null
-            override suspend fun findById(userId: UUID): User? = null
+            override suspend fun findById(userId: UUID): User? =
+                if (userId == loggedInUser.userId) loggedInUser else null
             override suspend fun isEmailExists(email: String) = false
             override suspend fun isPhoneExists(phone: String) = false
             override suspend fun isUsernameExists(username: String) = false
@@ -72,6 +82,7 @@ class MediaRoutesTest {
             override fun now() = Instant.fromEpochMilliseconds(nowMillis())
         }
         val signupService: SignupTokenService = JwtSignupTokenService(timeProvider, jwtConfig)
+        val authTokenService = JwtAuthTokenService(timeProvider, jwtConfig)
 
         application {
             configureSerialization()
@@ -91,47 +102,71 @@ class MediaRoutesTest {
                         }
                         single<MediaStorageService> { storageService }
                         single {
-                            MediaController(
+                            UploadMediaUseCase(
                                 mediaStorageService = storageService,
                                 userRepository = userRepo,
                                 timeProvider = timeProvider,
                                 signupTokenService = signupService
                             )
                         }
+                        single { MediaController(uploadMediaUseCase = get()) }
                     }
                 )
             }
             mediaRoutes()
         }
 
-        block(signupService.createSignupToken("+919999999999", "desktop-1"))
+        block(
+            signupService.createSignupToken("+919999999999", "desktop-1"),
+            authTokenService.createToken(loggedInUser, "desktop-1").accessToken
+        )
     }
 
     @Test
     fun `GET uploads redirects to Stratus presigned URL with cache headers`() = testAppWithStorage(
         fetchHandler = { key ->
-            assertEquals("ranjan/posts/123/photo.jpg", key)
+            assertEquals("${loggedInUser.userId}/posts/123/photo.jpg", key)
             MediaFetchResult.Redirect(
-                url = "https://somiq-uploads-development.zohostratus.in/_signed/ranjan/posts/123/photo.jpg?stsSignature=ok",
+                url = "https://somiq-uploads-development.zohostratus.in/_signed/${loggedInUser.userId}/posts/123/photo.jpg?stsSignature=ok",
                 maxAgeSeconds = 2700
             )
         }
-    ) {
+    ) { _, _ ->
         val noRedirectClient = createClient { followRedirects = false }
-        val response = noRedirectClient.get("/uploads/ranjan/posts/123/photo.jpg")
+        val response = noRedirectClient.get("/uploads/${loggedInUser.userId}/posts/123/photo.jpg")
 
         assertEquals(HttpStatusCode.Found, response.status)
         assertEquals(
-            "https://somiq-uploads-development.zohostratus.in/_signed/ranjan/posts/123/photo.jpg?stsSignature=ok",
+            "https://somiq-uploads-development.zohostratus.in/_signed/${loggedInUser.userId}/posts/123/photo.jpg?stsSignature=ok",
             response.headers[HttpHeaders.Location]
         )
         assertEquals("public, max-age=2700", response.headers[HttpHeaders.CacheControl])
     }
 
     @Test
+    fun `GET uploads profile_pic resolves userId profile_pic object key`() = testAppWithStorage(
+        fetchHandler = { key ->
+            assertEquals("${loggedInUser.userId}/profile_pic/avatar.jpg", key)
+            MediaFetchResult.Redirect(
+                url = "https://somiq-uploads-development.zohostratus.in/_signed/${loggedInUser.userId}/profile_pic/avatar.jpg?stsSignature=ok",
+                maxAgeSeconds = 2700
+            )
+        }
+    ) { _, _ ->
+        val noRedirectClient = createClient { followRedirects = false }
+        val response = noRedirectClient.get("/uploads/${loggedInUser.userId}/profile_pic/avatar.jpg")
+
+        assertEquals(HttpStatusCode.Found, response.status)
+        assertEquals(
+            "https://somiq-uploads-development.zohostratus.in/_signed/${loggedInUser.userId}/profile_pic/avatar.jpg?stsSignature=ok",
+            response.headers[HttpHeaders.Location]
+        )
+    }
+
+    @Test
     fun `GET uploads streams bytes with ETag and supports 304 Not Modified`() = testAppWithStorage(
         fetchHandler = { MediaFetchResult.Bytes(byteArrayOf(1, 2, 3), "image/jpeg") }
-    ) {
+    ) { _, _ ->
         val response = client.get("/uploads/user/pic.jpg")
         assertEquals(HttpStatusCode.OK, response.status)
         assertEquals("image/jpeg", response.headers[HttpHeaders.ContentType])
@@ -148,7 +183,7 @@ class MediaRoutesTest {
     @Test
     fun `GET uploads returns 404 when Stratus object is missing`() = testAppWithStorage(
         fetchHandler = { throw StratusHttpException(HttpStatusCode.NotFound, "not found") }
-    ) {
+    ) { _, _ ->
         val response = client.get("/uploads/missing.jpg")
         assertEquals(HttpStatusCode.NotFound, response.status)
     }
@@ -156,15 +191,15 @@ class MediaRoutesTest {
     @Test
     fun `GET uploads rejects path traversal`() = testAppWithStorage(
         fetchHandler = { MediaFetchResult.Bytes(ByteArray(0), "image/jpeg") }
-    ) {
+    ) { _, _ ->
         val response = client.get("/uploads/%2e%2e/secret.txt")
         assertEquals(HttpStatusCode.BadRequest, response.status)
     }
 
     @Test
-    fun `POST media upload with signup token succeeds for profile_pic and rejects without type`() = testAppWithStorage(
+    fun `POST media upload with signup token returns profile path and rejects without type`() = testAppWithStorage(
         fetchHandler = { MediaFetchResult.Bytes(ByteArray(0), "image/jpeg") }
-    ) { signupToken ->
+    ) { signupToken, accessToken ->
         val forbidden = client.submitFormWithBinaryData(
             url = "/v1/media/upload",
             formData = formData {
@@ -182,7 +217,7 @@ class MediaRoutesTest {
         }
         assertEquals(HttpStatusCode.Forbidden, forbidden.status)
 
-        val created = client.submitFormWithBinaryData(
+        val createdSignup = client.submitFormWithBinaryData(
             url = "/v1/media/upload?type=profile_pic",
             formData = formData {
                 append(
@@ -197,8 +232,49 @@ class MediaRoutesTest {
         ) {
             header(HttpHeaders.Authorization, "Bearer $signupToken")
         }
-        assertEquals(HttpStatusCode.Created, created.status)
-        val body = created.bodyAsText()
-        assert(body.contains("/uploads/signup/919999999999/profile_pic/x.jpg"))
+        assertEquals(HttpStatusCode.Created, createdSignup.status)
+        val signupBody = createdSignup.bodyAsText()
+        assertFalse(signupBody.contains("http"))
+        assert(signupBody.contains("/uploads/signup/919999999999/profile_pic/x.jpg"))
+
+        val createdProfile = client.submitFormWithBinaryData(
+            url = "/v1/media/upload?type=profile_pic",
+            formData = formData {
+                append(
+                    key = "file",
+                    value = byteArrayOf(1, 2, 3, 4),
+                    headers = Headers.build {
+                        append(HttpHeaders.ContentType, "image/jpeg")
+                        append(HttpHeaders.ContentDisposition, "filename=\"avatar.jpg\"")
+                    }
+                )
+            }
+        ) {
+            header(HttpHeaders.Authorization, "Bearer $accessToken")
+        }
+        assertEquals(HttpStatusCode.Created, createdProfile.status)
+        val profileBody = createdProfile.bodyAsText()
+        assertFalse(profileBody.contains("http"))
+        assert(profileBody.contains("/uploads/${loggedInUser.userId}/profile_pic/x.jpg"))
+
+        val createdPostUpload = client.submitFormWithBinaryData(
+            url = "/v1/media/upload",
+            formData = formData {
+                append(
+                    key = "file",
+                    value = byteArrayOf(1, 2, 3, 4),
+                    headers = Headers.build {
+                        append(HttpHeaders.ContentType, "image/jpeg")
+                        append(HttpHeaders.ContentDisposition, "filename=\"photo.jpg\"")
+                    }
+                )
+            }
+        ) {
+            header(HttpHeaders.Authorization, "Bearer $accessToken")
+        }
+        assertEquals(HttpStatusCode.Created, createdPostUpload.status)
+        val postBody = createdPostUpload.bodyAsText()
+        assertFalse(postBody.contains("http"))
+        assert(postBody.contains("/uploads/${loggedInUser.userId}/posts/"))
     }
 }

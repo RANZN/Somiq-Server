@@ -54,37 +54,42 @@ fun ApplicationCall.getUserIdAndViewerId(): Pair<UUID, UUID?> {
 fun ApplicationCall.baseUrl(): String {
     val headers = request.headers
 
-    val isForwarded = headers["X-Forwarded-Proto"] != null || headers["X-Forwarded-Host"] != null
-    val scheme = headers["X-Forwarded-Proto"] ?: request.origin.scheme
-    val host = headers["X-Forwarded-Host"] ?: request.host()
-    val forwardedPort = if (isForwarded) {
-        headers["X-Forwarded-Port"]?.toIntOrNull()
-    } else {
-        request.port()
-    }
+    val forwardedHost = headers["X-Forwarded-Host"]?.substringBefore(',')?.trim()?.takeIf { it.isNotEmpty() }
+    val hostHeader = headers["Host"]?.trim()?.takeIf { it.isNotEmpty() }
+    val forwardedProto = headers["X-Forwarded-Proto"]?.substringBefore(',')?.trim()?.takeIf { it.isNotEmpty() }
+    val forwardedPortHeader = headers["X-Forwarded-Port"]?.substringBefore(',')?.trim()?.toIntOrNull()
+    val sslOn = headers["X-Forwarded-Ssl"].equals("on", ignoreCase = true) ||
+        headers["Front-End-Https"].equals("on", ignoreCase = true)
 
-    val defaultPort = if (scheme.equals("https", ignoreCase = true)) 443 else 80
+    val isForwarded = forwardedProto != null ||
+        forwardedHost != null ||
+        forwardedPortHeader != null ||
+        sslOn
+
+    val hostSource = forwardedHost ?: hostHeader ?: request.host()
+    val hasExplicitPort = !hostSource.startsWith("[") && hostSource.contains(':')
+    val cleanHost = if (hasExplicitPort) hostSource.substringBefore(':').trim() else hostSource
+    val hostPort = if (hasExplicitPort) hostSource.substringAfter(':').trim().toIntOrNull() else null
+
+    val effectivePort = forwardedPortHeader
+        ?: hostPort
+        ?: if (!isForwarded) request.port() else null
+
+    val scheme = when {
+        forwardedProto != null -> forwardedProto.lowercase()
+        sslOn -> "https"
+        effectivePort == 443 -> "https"
+        else -> request.origin.scheme
+    }
+    val defaultPort = if (scheme == "https") 443 else 80
 
     return buildString {
         append(scheme)
         append("://")
-        val cleanHost = if (host.contains(':')) {
-            val h = host.substringBefore(':')
-            val p = host.substringAfter(':').toIntOrNull()
-            if (p != null && p != defaultPort && forwardedPort == null) {
-                "$h:$p"
-            } else {
-                h
-            }
-        } else {
-            host
-        }
         append(cleanHost)
-        if (!cleanHost.contains(':')) {
-            forwardedPort
-                ?.takeUnless { it == defaultPort }
-                ?.let { append(":$it") }
-        }
+        effectivePort
+            ?.takeUnless { it == defaultPort }
+            ?.let { append(":$it") }
     }
 }
 

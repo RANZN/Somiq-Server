@@ -1,13 +1,14 @@
 package com.ranjan.server.media
 
+import com.ranjan.core.exception.ForbiddenException
+import com.ranjan.core.exception.ResourceNotFoundException
+import com.ranjan.core.exception.UnauthorizedException
 import com.ranjan.core.model.ErrorResponse
 import com.ranjan.core.storage.MediaFetchResult
-import com.ranjan.core.storage.MediaStorageService
+import com.ranjan.core.storage.MediaPaths
 import com.ranjan.core.storage.stratus.StratusHttpException
-import com.ranjan.core.util.TimeProvider
-import com.ranjan.domain.auth.repository.UserRepository
-import com.ranjan.domain.auth.services.SignupTokenService
-import com.ranjan.server.common.extension.baseUrl
+import com.ranjan.domain.media.model.UploadResponse
+import com.ranjan.domain.media.usecase.UploadMediaUseCase
 import com.ranjan.server.common.extension.getExtension
 import com.ranjan.server.common.extension.userIdOrNull
 import io.ktor.http.ContentType
@@ -23,54 +24,37 @@ import io.ktor.server.response.respond
 import io.ktor.server.response.respondBytes
 import io.ktor.server.response.respondRedirect
 import io.ktor.utils.io.jvm.javaio.toInputStream
-import kotlinx.serialization.Serializable
 import org.slf4j.LoggerFactory
 import java.io.FileNotFoundException
 
 class MediaController(
-    private val mediaStorageService: MediaStorageService,
-    private val userRepository: UserRepository,
-    private val timeProvider: TimeProvider,
-    private val signupTokenService: SignupTokenService,
+    private val uploadMediaUseCase: UploadMediaUseCase,
 ) {
     private val logger = LoggerFactory.getLogger(MediaController::class.java)
 
     suspend fun uploadMedia(call: ApplicationCall) {
         val userId = call.userIdOrNull()
         val type = call.request.queryParameters["type"]
+        val signupToken = call.request.header("Authorization")?.removePrefix("Bearer ")?.trim()
 
-        val postTimePrefix = timeProvider.nowMillis().toString()
-        val subDir: String
-        if (userId != null) {
-            val user = userRepository.findById(userId)
-            if (user == null) {
-                call.respond(HttpStatusCode.NotFound, ErrorResponse("User not found"))
-                return
-            }
-            subDir = if (type == "profile_pic") {
-                "${user.username}/profile_pic"
-            } else {
-                "${user.username}/posts/$postTimePrefix"
-            }
-        } else {
-            val token = call.request.header("Authorization")?.removePrefix("Bearer ")?.trim()
-            val claims = token?.let { signupTokenService.parseSignupToken(it) }
-            if (claims == null) {
-                call.respond(HttpStatusCode.Unauthorized, ErrorResponse("Login required to upload"))
-                return
-            }
-            if (type != "profile_pic") {
-                call.respond(
-                    HttpStatusCode.Forbidden,
-                    ErrorResponse("Signup token is only valid for profile picture upload")
-                )
-                return
-            }
-            val phoneClean = claims.phone.filter { it.isLetterOrDigit() }
-            subDir = "signup/$phoneClean/profile_pic"
+        val subDir = try {
+            uploadMediaUseCase.resolveUploadSubDir(
+                userId = userId,
+                signupToken = signupToken,
+                type = type
+            )
+        } catch (_: UnauthorizedException) {
+            call.respond(HttpStatusCode.Unauthorized, ErrorResponse("Login required to upload"))
+            return
+        } catch (e: ForbiddenException) {
+            call.respond(HttpStatusCode.Forbidden, ErrorResponse(e.message ?: "Forbidden"))
+            return
+        } catch (e: ResourceNotFoundException) {
+            call.respond(HttpStatusCode.NotFound, ErrorResponse(e.message ?: "User not found"))
+            return
         }
 
-        var fileName: String? = null
+        var uploadedUrl: String? = null
         var errorMessage: String? = null
 
         try {
@@ -81,7 +65,7 @@ class MediaController(
                         try {
                             val ext = part.getExtension()
                             part.provider().toInputStream().use { stream ->
-                                fileName = mediaStorageService.saveStream(stream, ext, subDir)
+                                uploadedUrl = uploadMediaUseCase.saveStream(stream, ext, subDir)
                             }
                         } catch (e: Exception) {
                             logger.error("Media upload FileItem failed for subDir={}", subDir, e)
@@ -107,7 +91,7 @@ class MediaController(
                 )
             }
 
-            fileName == null -> {
+            uploadedUrl == null -> {
                 call.respond(
                     HttpStatusCode.BadRequest,
                     ErrorResponse("No file in request. Use multipart form field 'file'.")
@@ -115,8 +99,7 @@ class MediaController(
             }
 
             else -> {
-                val url = mediaStorageService.getUrlForFile(call.baseUrl(), subDir, fileName)
-                call.respond(HttpStatusCode.Created, UploadResponse(url))
+                call.respond(HttpStatusCode.Created, UploadResponse(uploadedUrl))
             }
         }
     }
@@ -127,11 +110,11 @@ class MediaController(
             call.respond(HttpStatusCode.BadRequest, ErrorResponse("Invalid media path"))
             return
         }
-        val objectKey = segments.joinToString("/")
+        val objectKey = MediaPaths.objectKey("", segments.joinToString("/"))
         val etag = "\"$objectKey\""
 
         try {
-            when (val result = mediaStorageService.fetchObject(objectKey)) {
+            when (val result = uploadMediaUseCase.fetchMedia(objectKey)) {
                 is MediaFetchResult.Redirect -> {
                     call.response.header(HttpHeaders.CacheControl, "public, max-age=${result.maxAgeSeconds}")
                     call.respondRedirect(result.url, permanent = false)
@@ -165,6 +148,3 @@ class MediaController(
         }
     }
 }
-
-@Serializable
-private data class UploadResponse(val url: String)

@@ -36,8 +36,7 @@ class StratusMediaStorageServiceTest {
             projectResolver = CatalystProjectResolver(client, endpoint, projectId)
         )
         val service = StratusMediaStorageService(
-            stratusClient = stratusClient,
-            urlResolver = StratusStorageUrlResolver(bucketUrl)
+            stratusClient = stratusClient
         )
         return service to requests
     }
@@ -194,8 +193,7 @@ class StratusMediaStorageServiceTest {
             nowMillis = { now }
         )
         val service = StratusMediaStorageService(
-            stratusClient = stratusClient,
-            urlResolver = StratusStorageUrlResolver(bucketUrl)
+            stratusClient = stratusClient
         )
 
         val first = service.fetchObject("user1/pic.jpg")
