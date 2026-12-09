@@ -26,6 +26,7 @@ fun Application.postRoutes() {
                 delete("/{id}") { postController.deletePost(call) }
 
                 // Interactions
+                get("/{id}/likes") { postController.getPostLikes(call) }
                 post("/{id}/like") { postController.toggleLike(call) }
                 post("/{id}/bookmark") { postController.toggleBookmark(call) }
             }

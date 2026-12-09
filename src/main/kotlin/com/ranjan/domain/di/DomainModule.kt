@@ -12,6 +12,7 @@ import com.ranjan.domain.post.usecase.CreatePostUseCase
 import com.ranjan.domain.post.usecase.DeletePostUseCase
 import com.ranjan.domain.post.usecase.GetBookmarkedPostsUseCase
 import com.ranjan.domain.post.usecase.GetPostByIdUseCase
+import com.ranjan.domain.post.usecase.GetPostLikesUseCase
 import com.ranjan.domain.post.usecase.GetPostsByAuthorUseCase
 import com.ranjan.domain.post.usecase.GetPostsUseCase
 import com.ranjan.domain.post.usecase.ToggleBookmarkUseCase
@@ -63,6 +64,7 @@ val domainModule = module {
     factoryOf(::DeletePostUseCase)
     factoryOf(::GetBookmarkedPostsUseCase)
     factoryOf(::GetPostByIdUseCase)
+    factoryOf(::GetPostLikesUseCase)
     factoryOf(::GetPostsByAuthorUseCase)
     factoryOf(::GetPostsUseCase)
     factoryOf(::ToggleBookmarkUseCase)

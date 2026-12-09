@@ -11,12 +11,12 @@ Backend for **SomiQ**, a social app with posts, reels, stories, comments, collec
 - **Authentication:** phone OTP, then JWT access and refresh tokens
 - **Media storage:** Zoho Catalyst Stratus (default), with Google Cloud Storage and local disk as alternatives
 - **Dependency injection:** Koin
-- **Build:** Gradle, packaged as a fat JAR in a Docker image
+- **Build:** Gradle, packaged as a fat JAR in a Docker image (Java 25 runtime)
 
 ## Project structure
 
 ```
-core/   Shared infrastructure: config, database, storage, Ktor plugins, utilities
+core/   Shared infrastructure: config, database, storage, Ktor plugins, exceptions, utilities
 chat/   Chat feature module (in progress)
 src/    Main application
   server/   Routes and controllers
@@ -47,11 +47,16 @@ Non-secret settings, such as the JWT issuer, audiences and token lifetimes, are 
 | `ALLOWED_CORS_HOSTS` | No | Comma-separated hosts allowed by CORS in production. |
 | `X_ZOHO_CATALYST_LISTEN_PORT` | No | Port to listen on. Catalyst AppSail sets it; default `9000`. |
 | `STORAGE_PROVIDER` | No | `STRATUS` (default), `GCS` or `LOCAL`. |
-| `STRATUS_BUCKET_URL` | With `STRATUS` | Bucket URL, for example `https://somiq-uploads-development.zohostratus.in`. |
+| `STRATUS_BUCKET_URL` | With `STRATUS` | Bucket URL, for example `https://somiq-uploads-development.zohostratus.in`. Also used to derive bucket name, environment and Catalyst API domain unless overridden. |
+| `STRATUS_PROJECT_ID` | Optional (`STRATUS`) | Catalyst project ID; auto-discovered from the Zoho token if omitted. |
+| `STRATUS_PUBLIC_READ` | No | `true` or `false` (default). Controls Stratus public-read behavior. |
+| `STRATUS_BUCKET_NAME`, `STRATUS_ENVIRONMENT`, `STRATUS_API_DOMAIN` | No | Optional overrides if Stratus settings cannot be derived from `STRATUS_BUCKET_URL`. |
 | `ZOHO_CLIENT_ID` | With `STRATUS` | Zoho Self Client ID. |
 | `ZOHO_CLIENT_SECRET` | With `STRATUS` | Zoho Self Client secret. |
 | `ZOHO_REFRESH_TOKEN` | With `STRATUS` | Zoho OAuth refresh token with Stratus scopes. |
 | `GCS_BUCKET_NAME` | With `GCS` | Google Cloud Storage bucket. |
+| `GCS_PUBLIC_URL_PREFIX` | No | Optional public URL prefix for GCS (defaults to `https://storage.googleapis.com/<bucket>`). |
+| `GCS_PROJECT_ID` | No | Optional GCP project ID. |
 | `GCS_CREDENTIALS_JSON` | With `GCS` | Service account key JSON (or use `GCS_CREDENTIALS_PATH`). |
 
 [`.env.example`](.env.example) lists every variable with sample values.
@@ -105,8 +110,9 @@ All endpoints except `/auth/*` and `/health` are under `/v1`. "Auth" means a bea
 | System | `GET /`, `GET /health`, `GET /checkUpdate` | No |
 | Auth | `POST /auth/verify-otp`, `/auth/check-user-id`, `/auth/complete-signup`, `/auth/refresh` | No |
 | Auth | `POST /auth/logout` | Yes |
-| Media | `POST /v1/media/upload` (multipart, optional `?type=profile_pic`) | Yes |
-| Posts | `GET/POST /v1/posts`, `GET /v1/posts/bookmarks`, `GET/PUT/DELETE /v1/posts/{id}`, `POST /v1/posts/{id}/like`, `POST /v1/posts/{id}/bookmark` | Yes |
+| Media | `POST /v1/media/upload` (multipart, optional `?type=profile_pic`; returns relative `/uploads/...` path) | Yes (or signup token for `profile_pic`) |
+| Media | `GET /uploads/{path...}` (serves local files, Stratus presigned redirects, or GCS bytes) | No |
+| Posts | `GET/POST /v1/posts`, `GET /v1/posts/bookmarks`, `GET/PUT/DELETE /v1/posts/{id}`, `GET /v1/posts/{id}/likes`, `POST /v1/posts/{id}/like`, `POST /v1/posts/{id}/bookmark` | Yes |
 | Reels | `GET /v1/reels`, `GET /v1/reels/{id}` | No |
 | Reels | `POST /v1/reels`, `PUT/DELETE /v1/reels/{id}`, `POST /v1/reels/{id}/like`, `POST /v1/reels/{id}/bookmark` | Yes |
 | Comments | `GET /v1/comments?postId=` or `?reelId=` (optional `parentCommentId`) | No |

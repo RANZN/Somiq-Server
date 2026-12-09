@@ -11,6 +11,7 @@ import com.ranjan.data.post.model.PostLikeTable
 import com.ranjan.data.post.model.PostTable
 import com.ranjan.domain.common.model.PaginationRequest
 import com.ranjan.domain.common.model.PaginationResult
+import com.ranjan.domain.common.model.UserResponse
 import com.ranjan.domain.post.model.PostResponse
 import com.ranjan.domain.post.model.ToggleResponse
 import com.ranjan.domain.post.model.UpdatePostRequest
@@ -302,6 +303,37 @@ class PostRepositoryImpl(
         }
 
         buildToggleResponse(postId, userId)
+    }
+
+    // ------------------------------
+    // GET POST LIKES
+    // ------------------------------
+    override suspend fun getPostLikes(
+        postId: String,
+        pagination: PaginationRequest
+    ): PaginationResult<UserResponse> = db.dbQuery {
+        val cursorUuid = pagination.cursor?.let { runCatching { UUID.fromString(it) }.getOrNull() }
+        val rows = (PostLikeTable innerJoin UserTable)
+            .selectAll()
+            .where {
+                val base = PostLikeTable.postId eq postId
+                if (cursorUuid != null) base and (UserTable.userId greater cursorUuid) else base
+            }
+            .orderBy(UserTable.userId, SortOrder.ASC)
+            .limit(pagination.limit)
+            .toList()
+
+        val items = rows.map { row ->
+            UserResponse(
+                userId = row[UserTable.userId].toString(),
+                name = row[UserTable.name],
+                username = row[UserTable.username],
+                profilePictureUrl = row[UserTable.profilePictureUrl],
+                bio = row[UserTable.bio]
+            )
+        }
+        val nextCursor = if (items.size >= pagination.limit) items.lastOrNull()?.userId else null
+        PaginationResult(items, nextCursor)
     }
 
     // ------------------------------
