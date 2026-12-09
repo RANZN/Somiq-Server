@@ -2,7 +2,7 @@ package com.ranjan.domain.post.repository
 
 import com.ranjan.domain.common.model.PaginationRequest
 import com.ranjan.domain.common.model.PaginationResult
-import com.ranjan.domain.post.model.CreatePostRequest
+import com.ranjan.domain.common.model.UserResponse
 import com.ranjan.domain.post.model.PostResponse
 import com.ranjan.domain.post.model.ToggleResponse
 import com.ranjan.domain.post.model.UpdatePostRequest
@@ -52,4 +52,9 @@ interface PostRepository {
         userId: UUID,
         postId: String
     ): ToggleResponse
+
+    suspend fun getPostLikes(
+        postId: String,
+        pagination: PaginationRequest
+    ): PaginationResult<UserResponse>
 }

@@ -31,6 +31,7 @@ class PostController(
     private val deletePostUseCase: DeletePostUseCase,
     private val toggleLikeUseCase: ToggleLikeUseCase,
     private val toggleBookmarkUseCase: ToggleBookmarkUseCase,
+    private val getPostLikesUseCase: GetPostLikesUseCase,
     private val uploadMediaUseCase: UploadMediaUseCase,
 ) {
     private val logger = LoggerFactory.getLogger(PostController::class.java)
@@ -357,5 +358,34 @@ class PostController(
                     )
             }
         }
+    }
+
+    // ---------------------------------------------------------
+    // GET /v1/posts/{id}/likes  (AUTH REQUIRED)
+    // ---------------------------------------------------------
+    suspend fun getPostLikes(call: ApplicationCall) {
+        val postId = call.parameters["id"]
+        if (postId == null) {
+            call.respond(HttpStatusCode.BadRequest, ErrorResponse("Post id required"))
+            return
+        }
+
+        val params = call.request.queryParameters
+        val pagination = PaginationRequest(
+            cursor = params["after"],
+            limit = params["limit"]?.toIntOrNull() ?: 30
+        )
+
+        getPostLikesUseCase.execute(postId, pagination)
+            .onSuccess { call.respond(HttpStatusCode.OK, it) }
+            .onFailure { ex ->
+                when (ex) {
+                    is ResourceNotFoundException -> throw ex
+                    else -> call.respond(
+                        HttpStatusCode.InternalServerError,
+                        ErrorResponse("Failed to load post likes")
+                    )
+                }
+            }
     }
 }
