@@ -1,16 +1,12 @@
 package com.ranjan.server.story
 
 import com.ranjan.core.model.ErrorResponse
-import com.ranjan.core.storage.MediaStorageService
 import com.ranjan.domain.common.model.PaginationRequest
 import com.ranjan.domain.story.model.CreateStoryRequest
 import com.ranjan.domain.story.usecase.*
-import com.ranjan.server.common.extension.baseUrl
 import com.ranjan.server.common.extension.getUserIdAndViewerId
 import com.ranjan.server.common.extension.userId
 import com.ranjan.server.common.extension.userIdOrNull
-import com.ranjan.server.common.mapper.mapItems
-import com.ranjan.server.common.mapper.withAbsoluteUrls
 import io.ktor.http.*
 import io.ktor.server.application.*
 import io.ktor.server.request.*
@@ -23,7 +19,6 @@ class StoryController(
     private val getUserStoriesUseCase: GetUserStoriesUseCase,
     private val deleteStoryUseCase: DeleteStoryUseCase,
     private val recordStoryViewUseCase: RecordStoryViewUseCase,
-    private val mediaStorageService: MediaStorageService,
 ) {
 
     suspend fun getStoriesFeed(call: ApplicationCall) {
@@ -38,8 +33,7 @@ class StoryController(
         val result = getStoriesFeedUseCase.execute(userId, pagination)
 
         result.onSuccess { page ->
-            val baseUrl = call.baseUrl()
-            call.respond(HttpStatusCode.OK, page.mapItems { it.withAbsoluteUrls(baseUrl, mediaStorageService) })
+            call.respond(HttpStatusCode.OK, page)
         }.onFailure {
             call.respond(
                 HttpStatusCode.InternalServerError,
@@ -58,7 +52,7 @@ class StoryController(
         val result = getStoryUseCase.execute(storyId, viewerId)
         result.onSuccess { story ->
             if (story != null) {
-                call.respond(HttpStatusCode.OK, story.withAbsoluteUrls(call.baseUrl(), mediaStorageService))
+                call.respond(HttpStatusCode.OK, story)
             } else {
                 call.respond(HttpStatusCode.NotFound, ErrorResponse("Story not found"))
             }
@@ -75,8 +69,7 @@ class StoryController(
         val result = getUserStoriesUseCase.execute(userId, viewerId)
 
         result.onSuccess { stories ->
-            val baseUrl = call.baseUrl()
-            call.respond(HttpStatusCode.OK, stories.map { it.withAbsoluteUrls(baseUrl, mediaStorageService) })
+            call.respond(HttpStatusCode.OK, stories)
         }.onFailure {
             call.respond(
                 HttpStatusCode.InternalServerError,
@@ -106,7 +99,7 @@ class StoryController(
         val result = createStoryUseCase.execute(userId, storyRequest.mediaUrl, storyRequest.mediaType.name)
 
         result.onSuccess {
-            call.respond(HttpStatusCode.Created, it.withAbsoluteUrls(call.baseUrl(), mediaStorageService))
+            call.respond(HttpStatusCode.Created, it)
         }.onFailure { ex ->
             call.respond(
                 HttpStatusCode.BadRequest,

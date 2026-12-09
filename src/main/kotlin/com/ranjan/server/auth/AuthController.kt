@@ -3,9 +3,6 @@ package com.ranjan.server.auth
 import com.ranjan.domain.auth.model.*
 import com.ranjan.domain.auth.usecase.*
 import com.ranjan.core.model.ErrorResponse
-import com.ranjan.core.storage.MediaStorageService
-import com.ranjan.server.common.extension.baseUrl
-import com.ranjan.server.common.mapper.withAbsoluteUrls
 import io.ktor.http.*
 import io.ktor.server.application.*
 import io.ktor.server.request.*
@@ -17,7 +14,6 @@ class AuthController(
     private val checkUserIdAvailabilityUseCase: CheckUserIdAvailabilityUseCase,
     private val logoutUseCase: LogoutUseCase,
     private val refreshTokenUseCase: RefreshTokenUseCase,
-    private val mediaStorageService: MediaStorageService,
 ) {
 
     suspend fun verifyOtp(call: ApplicationCall) {
@@ -34,7 +30,7 @@ class AuthController(
         val result = verifyOtpUseCase.execute(request)
 
         result.onSuccess { response ->
-            call.respond(HttpStatusCode.OK, response.withAbsoluteUrls(call.baseUrl(), mediaStorageService))
+            call.respond(HttpStatusCode.OK, response)
         }
         result.onFailure { exception ->
             when (exception) {
@@ -91,7 +87,7 @@ class AuthController(
         val result = completeSignUpUseCase.execute(signupToken, body)
 
         result.onSuccess { authResponse ->
-            call.respond(HttpStatusCode.Created, authResponse.withAbsoluteUrls(call.baseUrl(), mediaStorageService))
+            call.respond(HttpStatusCode.Created, authResponse)
         }
         result.onFailure { exception ->
             when (exception) {

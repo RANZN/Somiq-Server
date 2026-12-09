@@ -1,13 +1,9 @@
 package com.ranjan.server.notification
 
 import com.ranjan.core.model.ErrorResponse
-import com.ranjan.core.storage.MediaStorageService
 import com.ranjan.domain.common.model.PaginationRequest
 import com.ranjan.domain.notification.usecase.*
-import com.ranjan.server.common.extension.baseUrl
 import com.ranjan.server.common.extension.userId
-import com.ranjan.server.common.mapper.mapItems
-import com.ranjan.server.common.mapper.withAbsoluteUrls
 import io.ktor.http.HttpStatusCode
 import io.ktor.server.application.ApplicationCall
 import io.ktor.server.response.respond
@@ -17,7 +13,6 @@ class NotificationController(
     private val markNotificationReadUseCase: MarkNotificationReadUseCase,
     private val markAllNotificationsReadUseCase: MarkAllNotificationsReadUseCase,
     private val getUnreadCountUseCase: GetUnreadCountUseCase,
-    private val mediaStorageService: MediaStorageService,
 ) {
 
     suspend fun getNotifications(call: ApplicationCall) {
@@ -39,8 +34,7 @@ class NotificationController(
         val result = getNotificationsUseCase.execute(userId, unreadOnly, pagination)
 
         result.onSuccess { page ->
-            val baseUrl = call.baseUrl()
-            call.respond(HttpStatusCode.OK, page.mapItems { it.withAbsoluteUrls(baseUrl, mediaStorageService) })
+            call.respond(HttpStatusCode.OK, page)
         }.onFailure {
             call.respond(
                 HttpStatusCode.InternalServerError,

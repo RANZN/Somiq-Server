@@ -2,6 +2,7 @@ package com.ranjan.server.media
 
 import com.ranjan.core.config.JwtConfig
 import com.ranjan.core.config.StorageConfig
+import com.ranjan.core.storage.MediaPaths
 import io.ktor.server.application.Application
 import io.ktor.server.auth.authenticate
 import io.ktor.server.http.content.staticFiles
@@ -23,10 +24,10 @@ fun Application.mediaRoutes() {
         }
         // Serve uploaded files (no auth required for reads)
         when (storageConfig) {
-            StorageConfig.Local -> staticFiles("/uploads", File("uploads"))
+            StorageConfig.Local -> staticFiles(MediaPaths.ROUTE_PREFIX, File(MediaPaths.UPLOADS_DIR))
             is StorageConfig.Stratus,
             is StorageConfig.Gcs -> {
-                get("/uploads/{path...}") { mediaController.serveMedia(call) }
+                get("${MediaPaths.ROUTE_PREFIX}/{path...}") { mediaController.serveMedia(call) }
             }
         }
     }

@@ -12,6 +12,5 @@ interface MediaStorageService {
     suspend fun saveBytes(bytes: ByteArray, subDir: String): String
     suspend fun getFileBytes(subDir: String, fileName: String): ByteArray
     suspend fun fetchObject(objectKey: String): MediaFetchResult
-    fun getUrlForFile(baseUrl: String, subDir: String, fileName: String): String
-    fun getUrlForRelativePath(baseUrl: String, relativePath: String): String
+    fun getUrlForFile(subDir: String, fileName: String): String = MediaPaths.publicPath(subDir, fileName)
 }

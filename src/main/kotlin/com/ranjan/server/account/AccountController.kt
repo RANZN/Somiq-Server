@@ -6,11 +6,8 @@ import com.ranjan.domain.account.usecase.GetProfileUseCase
 import com.ranjan.domain.account.usecase.ToggleFollowUseCase
 import com.ranjan.domain.account.usecase.UpdateProfileUseCase
 import com.ranjan.core.model.ErrorResponse
-import com.ranjan.core.storage.MediaStorageService
-import com.ranjan.server.common.extension.baseUrl
 import com.ranjan.server.common.extension.getUserIdAndViewerId
 import com.ranjan.server.common.extension.userId
-import com.ranjan.server.common.mapper.withAbsoluteUrls
 import io.ktor.http.HttpStatusCode
 import io.ktor.server.application.ApplicationCall
 import io.ktor.server.request.receive
@@ -21,7 +18,6 @@ class AccountController(
     private val getProfileUseCase: GetProfileUseCase,
     private val updateProfileUseCase: UpdateProfileUseCase,
     private val toggleFollowUseCase: ToggleFollowUseCase,
-    private val mediaStorageService: MediaStorageService,
 ) {
 
     suspend fun getProfile(call: ApplicationCall) {
@@ -30,7 +26,7 @@ class AccountController(
         val result = getProfileUseCase.execute(userId, viewerId)
 
         result.onSuccess {
-            call.respond(HttpStatusCode.OK, it.withAbsoluteUrls(call.baseUrl(), mediaStorageService))
+            call.respond(HttpStatusCode.OK, it)
         }.onFailure { ex ->
             when (ex) {
                 is ResourceNotFoundException -> throw ex
@@ -64,7 +60,7 @@ class AccountController(
         val result = updateProfileUseCase.execute(userId, updateRequest)
 
         result.onSuccess {
-            call.respond(HttpStatusCode.OK, it.withAbsoluteUrls(call.baseUrl(), mediaStorageService))
+            call.respond(HttpStatusCode.OK, it)
         }.onFailure { ex ->
             call.respond(
                 HttpStatusCode.BadRequest,

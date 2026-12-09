@@ -1,12 +1,10 @@
 package com.ranjan.core.storage.local
 
 import com.ranjan.core.storage.MediaFetchResult
+import com.ranjan.core.storage.MediaPaths
 import com.ranjan.core.storage.MediaStorageService
-import com.ranjan.core.storage.StorageUrlResolver
 import com.ranjan.core.util.FileFormatDetector
 import com.ranjan.core.util.MimeTypeResolver
-import com.ranjan.core.util.impl.DefaultMimeTypeResolver
-import com.ranjan.core.util.impl.MagicByteFileFormatDetector
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -15,13 +13,9 @@ import java.io.InputStream
 import java.util.UUID
 
 class LocalMediaStorageService(
-    private val uploadsDir: String = DEFAULT_UPLOADS_DIR,
-    private val urlResolver: StorageUrlResolver = LocalStorageUrlResolver(uploadsDir),
-    private val fileFormatDetector: FileFormatDetector = MagicByteFileFormatDetector(),
-    private val mimeTypeResolver: MimeTypeResolver = DefaultMimeTypeResolver()
+    private val uploadsDir: String = MediaPaths.UPLOADS_DIR
 ) : MediaStorageService {
     companion object {
-        const val DEFAULT_UPLOADS_DIR = "uploads"
         private const val MAX_FILE_SIZE = 10 * 1024 * 1024L // 10 MB
     }
 
@@ -60,7 +54,7 @@ class LocalMediaStorageService(
         if (!dir.exists()) {
             dir.mkdirs()
         }
-        val ext = fileFormatDetector.detectExtension(bytes)
+        val ext = FileFormatDetector.detectExtension(bytes)
         val name = "${UUID.randomUUID()}.$ext"
         val file = File(dir, name)
 
@@ -82,14 +76,10 @@ class LocalMediaStorageService(
             throw FileNotFoundException("Media not found: $objectKey")
         }
         val ext = target.extension
-        MediaFetchResult.Bytes(target.readBytes(), mimeTypeResolver.resolveContentType(ext))
+        MediaFetchResult.Bytes(target.readBytes(), MimeTypeResolver.resolveContentType(ext))
     }
 
-    override fun getUrlForFile(baseUrl: String, subDir: String, fileName: String): String {
-        return urlResolver.buildFileUrl(baseUrl, subDir, fileName)
-    }
-
-    override fun getUrlForRelativePath(baseUrl: String, relativePath: String): String {
-        return urlResolver.resolveRelativePath(baseUrl, relativePath)
+    override fun getUrlForFile(subDir: String, fileName: String): String {
+        return MediaPaths.publicPath(subDir, fileName, prefix = uploadsDir)
     }
 }

@@ -60,4 +60,35 @@ class ApplicationCallExtensionTest {
 
         assertEquals("https://somiq-backend.catalyst.zohoscratch.com", response.bodyAsText())
     }
+
+    @Test
+    fun `test baseUrl infers https when proxy passes port 443 without X-Forwarded-Proto`() = testApplication {
+        routing {
+            get("/test-base-url") {
+                call.respondText(call.baseUrl())
+            }
+        }
+
+        val response = client.get("/test-base-url") {
+            header("X-Forwarded-Host", "somiq.development.catalystappsail.in")
+            header("X-Forwarded-Port", "443")
+        }
+
+        assertEquals("https://somiq.development.catalystappsail.in", response.bodyAsText())
+    }
+
+    @Test
+    fun `test baseUrl infers https when Host includes 443 without forwarded proto`() = testApplication {
+        routing {
+            get("/test-base-url") {
+                call.respondText(call.baseUrl())
+            }
+        }
+
+        val response = client.get("/test-base-url") {
+            header("Host", "somiq.development.catalystappsail.in:443")
+        }
+
+        assertEquals("https://somiq.development.catalystappsail.in", response.bodyAsText())
+    }
 }

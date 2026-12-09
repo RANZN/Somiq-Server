@@ -5,15 +5,13 @@ import com.ranjan.core.exception.ResourceNotFoundException
 import com.ranjan.core.exception.UnauthorizedException
 import com.ranjan.core.model.ErrorResponse
 import com.ranjan.domain.common.model.PaginationRequest
+import com.ranjan.domain.media.usecase.UploadMediaUseCase
 import com.ranjan.domain.post.model.CreatePostRequest
 import com.ranjan.domain.post.model.UpdatePostRequest
 import com.ranjan.domain.post.usecase.*
 import com.ranjan.server.common.extension.getExtension
 import com.ranjan.server.common.extension.userId
 import com.ranjan.server.common.extension.userIdOrNull
-import com.ranjan.server.common.extension.baseUrl
-import com.ranjan.core.storage.MediaStorageService
-import com.ranjan.core.util.TimeProvider
 import io.ktor.http.*
 import io.ktor.http.content.*
 import io.ktor.server.application.*
@@ -33,8 +31,7 @@ class PostController(
     private val deletePostUseCase: DeletePostUseCase,
     private val toggleLikeUseCase: ToggleLikeUseCase,
     private val toggleBookmarkUseCase: ToggleBookmarkUseCase,
-    private val mediaStorageService: MediaStorageService,
-    private val timeProvider: TimeProvider,
+    private val uploadMediaUseCase: UploadMediaUseCase,
 ) {
     private val logger = LoggerFactory.getLogger(PostController::class.java)
 
@@ -73,7 +70,7 @@ class PostController(
         }
 
         result.onSuccess {
-            call.respond(HttpStatusCode.OK, it.withAbsoluteUrls(call.baseUrl(), mediaStorageService))
+            call.respond(HttpStatusCode.OK, it)
         }.onFailure {
             call.respond(
                 HttpStatusCode.InternalServerError,
@@ -98,7 +95,7 @@ class PostController(
             limit = params["limit"]?.toIntOrNull() ?: 20
         )
         getBookmarkedPostsUseCase.execute(userId, pagination)
-            .onSuccess { call.respond(HttpStatusCode.OK, it.withAbsoluteUrls(call.baseUrl(), mediaStorageService)) }
+            .onSuccess { call.respond(HttpStatusCode.OK, it) }
             .onFailure {
                 call.respond(HttpStatusCode.InternalServerError, ErrorResponse("Failed to load bookmarked posts"))
             }
@@ -118,7 +115,7 @@ class PostController(
         val result = getPostByIdUseCase.execute(postId)
 
         result.onSuccess {
-            call.respond(HttpStatusCode.OK, it.withAbsoluteUrls(call.baseUrl(), mediaStorageService))
+            call.respond(HttpStatusCode.OK, it)
         }.onFailure { ex ->
             when (ex) {
                 is ResourceNotFoundException -> throw ex
@@ -142,8 +139,7 @@ class PostController(
             return
         }
 
-        val postTimePrefix = timeProvider.nowMillis().toString()
-        val subDir = "${userId}/posts/$postTimePrefix"
+        val subDir = uploadMediaUseCase.newPostSubDir(userId)
 
         val caption: String
         val savedUrls: List<String>
@@ -166,10 +162,10 @@ class PostController(
                         is PartData.FileItem -> {
                             try {
                                 val ext = part.getExtension()
-                                val fileName = part.provider().toInputStream().use { stream ->
-                                    mediaStorageService.saveStream(stream, ext, subDir)
+                                val uploadedUrl = part.provider().toInputStream().use { stream ->
+                                    uploadMediaUseCase.saveStream(stream, ext, subDir)
                                 }
-                                urls.add("uploads/$subDir/$fileName")
+                                urls.add(uploadedUrl)
                             } finally {
                                 part.dispose()
                             }
@@ -196,8 +192,7 @@ class PostController(
                 val jsonRequest = call.receive<CreatePostRequest>()
                 caption = jsonRequest.caption
                 savedUrls = jsonRequest.mediaUrls.map { bytes ->
-                    val fileName = mediaStorageService.saveBytes(bytes, subDir)
-                    "uploads/$subDir/$fileName"
+                    uploadMediaUseCase.saveBytes(bytes, subDir)
                 }
             } catch (_: Exception) {
                 call.respond(
@@ -211,7 +206,7 @@ class PostController(
         val result = createPostUseCase.execute(userId, caption, savedUrls)
 
         result.onSuccess {
-            call.respond(HttpStatusCode.Created, it.withAbsoluteUrls(call.baseUrl(), mediaStorageService))
+            call.respond(HttpStatusCode.Created, it)
         }.onFailure { ex ->
             call.respond(
                 HttpStatusCode.InternalServerError,
@@ -250,7 +245,7 @@ class PostController(
         val result = updatePostUseCase.execute(userId, postId, updateRequest)
 
         result.onSuccess {
-            call.respond(HttpStatusCode.OK, it.withAbsoluteUrls(call.baseUrl(), mediaStorageService))
+            call.respond(HttpStatusCode.OK, it)
         }.onFailure { ex ->
             when (ex) {
                 is ForbiddenException, is ResourceNotFoundException -> throw ex
