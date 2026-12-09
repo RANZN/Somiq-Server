@@ -30,7 +30,7 @@ fun ApplicationCall.userId(): UUID {
 
 fun ApplicationCall.userIdOrNull(): UUID? {
     val principal = this.principal<JWTPrincipal>() ?: return null
-    val id = principal.payload.getClaim(JwtConfig.Claims.USER_ID).asString()
+    val id = principal.payload.getClaim(JwtConfig.Claims.USER_ID).asString() ?: return null
     return try {
         UUID.fromString(id)
     } catch (_: IllegalArgumentException) {
@@ -54,19 +54,37 @@ fun ApplicationCall.getUserIdAndViewerId(): Pair<UUID, UUID?> {
 fun ApplicationCall.baseUrl(): String {
     val headers = request.headers
 
+    val isForwarded = headers["X-Forwarded-Proto"] != null || headers["X-Forwarded-Host"] != null
     val scheme = headers["X-Forwarded-Proto"] ?: request.origin.scheme
     val host = headers["X-Forwarded-Host"] ?: request.host()
-    val forwardedPort = headers["X-Forwarded-Port"]?.toIntOrNull()
+    val forwardedPort = if (isForwarded) {
+        headers["X-Forwarded-Port"]?.toIntOrNull()
+    } else {
+        request.port()
+    }
 
     val defaultPort = if (scheme.equals("https", ignoreCase = true)) 443 else 80
 
     return buildString {
         append(scheme)
         append("://")
-        append(host)
-        forwardedPort
-            ?.takeUnless { it == defaultPort }
-            ?.let { append(":$it") }
+        val cleanHost = if (host.contains(':')) {
+            val h = host.substringBefore(':')
+            val p = host.substringAfter(':').toIntOrNull()
+            if (p != null && p != defaultPort && forwardedPort == null) {
+                "$h:$p"
+            } else {
+                h
+            }
+        } else {
+            host
+        }
+        append(cleanHost)
+        if (!cleanHost.contains(':')) {
+            forwardedPort
+                ?.takeUnless { it == defaultPort }
+                ?.let { append(":$it") }
+        }
     }
 }
 

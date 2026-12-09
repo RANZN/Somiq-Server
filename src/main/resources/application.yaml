@@ -31,6 +31,11 @@ storage:
     provider: "$STORAGE_PROVIDER:STRATUS"
     stratus:
         bucketUrl: "$STRATUS_BUCKET_URL:"
+        projectId: "$STRATUS_PROJECT_ID:"
+        bucketName: "$STRATUS_BUCKET_NAME:"
+        environment: "$STRATUS_ENVIRONMENT:"
+        apiDomain: "$STRATUS_API_DOMAIN:"
+        publicRead: "$STRATUS_PUBLIC_READ:false"
         oauth:
             accountsUrl: "https://accounts.zoho.in"
             clientId: "$ZOHO_CLIENT_ID:"

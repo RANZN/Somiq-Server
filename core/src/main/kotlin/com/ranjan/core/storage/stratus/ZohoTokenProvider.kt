@@ -3,46 +3,67 @@ package com.ranjan.core.storage.stratus
 import com.ranjan.core.config.StorageConfig
 import io.ktor.client.HttpClient
 import io.ktor.client.request.forms.submitForm
-import io.ktor.client.statement.bodyAsText
 import io.ktor.http.parameters
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
-import kotlinx.serialization.json.Json
+import org.slf4j.LoggerFactory
 
 class ZohoTokenProvider(
     private val httpClient: HttpClient,
-    private val oauth: StorageConfig.ZohoOAuth
+    private val oauth: StorageConfig.ZohoOAuth,
+    private val nowMillis: () -> Long = System::currentTimeMillis
 ) {
+    private val logger = LoggerFactory.getLogger(ZohoTokenProvider::class.java)
     private val mutex = Mutex()
-    private var accessToken: String? = null
-    private var expiresAtMs: Long = 0
+
+    @Volatile
+    private var cachedToken: CachedToken? = null
+
+    private val accountsUrl = oauth.accountsUrl.trim().trimEnd('/')
+    private val clientId = oauth.clientId.trim()
+    private val clientSecret = oauth.clientSecret.trim()
+    private val refreshToken = oauth.refreshToken.trim()
+    private val tokenUrl = "$accountsUrl/oauth/v2/token"
 
     suspend fun token(): String {
-        mutex.withLock {
-            val now = System.currentTimeMillis()
-            accessToken?.let { if (now < expiresAtMs) return it }
+        cachedToken?.takeIf { nowMillis() < it.expiresAtMs }?.let { return it.value }
 
-            val body = httpClient.submitForm(
-                url = "${oauth.accountsUrl.trimEnd('/')}/oauth/v2/token",
+        return mutex.withLock {
+            val now = nowMillis()
+            cachedToken?.takeIf { now < it.expiresAtMs }?.let { return@withLock it.value }
+
+            val parsed = httpClient.submitForm(
+                url = tokenUrl,
                 formParameters = parameters {
-                    append("refresh_token", oauth.refreshToken)
-                    append("client_id", oauth.clientId)
-                    append("client_secret", oauth.clientSecret)
+                    append("refresh_token", refreshToken)
+                    append("client_id", clientId)
+                    append("client_secret", clientSecret)
                     append("grant_type", "refresh_token")
                 }
-            ).bodyAsText()
+            ).decodeSuccessJson<TokenResponse>("Zoho token refresh")
 
-            val response = json.decodeFromString<TokenResponse>(body)
-            val token = response.accessToken
-                ?: error("Zoho token refresh failed: ${response.error ?: body}")
+            val accessToken = parsed.accessToken ?: run {
+                val reason = parsed.error ?: "missing access_token"
+                logger.error("Zoho token refresh failed: {}", reason)
+                error("Zoho token refresh failed: $reason")
+            }
 
-            accessToken = token
-            expiresAtMs = now + (response.expiresIn - 60) * 1000
-            return token
+            val expiresAtMs = now + (parsed.expiresIn - REFRESH_SKEW_SECONDS).coerceAtLeast(0) * 1000
+            cachedToken = CachedToken(accessToken, expiresAtMs)
+            accessToken
         }
     }
+
+    fun invalidate() {
+        cachedToken = null
+    }
+
+    private data class CachedToken(
+        val value: String,
+        val expiresAtMs: Long
+    )
 
     @Serializable
     private data class TokenResponse(
@@ -52,6 +73,6 @@ class ZohoTokenProvider(
     )
 
     private companion object {
-        val json = Json { ignoreUnknownKeys = true }
+        const val REFRESH_SKEW_SECONDS = 60L
     }
 }

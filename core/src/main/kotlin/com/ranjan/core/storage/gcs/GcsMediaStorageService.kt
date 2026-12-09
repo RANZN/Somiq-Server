@@ -3,6 +3,7 @@ package com.ranjan.core.storage.gcs
 import com.google.cloud.storage.BlobId
 import com.google.cloud.storage.BlobInfo
 import com.google.cloud.storage.Storage
+import com.ranjan.core.storage.MediaFetchResult
 import com.ranjan.core.storage.MediaStorageService
 import com.ranjan.core.storage.StorageUrlResolver
 import com.ranjan.core.util.FileFormatDetector
@@ -43,6 +44,13 @@ class GcsMediaStorageService(
     override suspend fun getFileBytes(subDir: String, fileName: String): ByteArray = withContext(Dispatchers.IO) {
         val key = buildObjectKey(subDir, fileName)
         storage.readAllBytes(BlobId.of(bucketName, key))
+    }
+
+    override suspend fun fetchObject(objectKey: String): MediaFetchResult = withContext(Dispatchers.IO) {
+        val cleanKey = objectKey.trimStart('/')
+        val bytes = storage.readAllBytes(BlobId.of(bucketName, cleanKey))
+        val ext = cleanKey.substringAfterLast('.', "")
+        MediaFetchResult.Bytes(bytes, mimeTypeResolver.resolveContentType(ext))
     }
 
     override fun getUrlForFile(baseUrl: String, subDir: String, fileName: String): String {

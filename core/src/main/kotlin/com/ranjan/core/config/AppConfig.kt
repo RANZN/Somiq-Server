@@ -30,10 +30,32 @@ data class AppConfig(
 
         private fun storage(config: ApplicationConfig): StorageConfig =
             when (config.enum("storage.provider", StorageProvider.STRATUS)) {
-                StorageProvider.STRATUS -> config.property("storage.stratus").getAs<StorageConfig.Stratus>()
-                StorageProvider.GCS -> config.property("storage.gcs").getAs<StorageConfig.Gcs>()
+                StorageProvider.STRATUS -> config.property("storage.stratus").getAs<StorageConfig.Stratus>().trimmed()
+                StorageProvider.GCS -> config.property("storage.gcs").getAs<StorageConfig.Gcs>().trimmed()
                 StorageProvider.LOCAL -> StorageConfig.Local
             }
+
+        private fun StorageConfig.Stratus.trimmed() = copy(
+            bucketUrl = bucketUrl.trim(),
+            projectId = projectId?.trim(),
+            bucketName = bucketName?.trim(),
+            environment = environment?.trim(),
+            apiDomain = apiDomain?.trim(),
+            oauth = oauth.copy(
+                accountsUrl = oauth.accountsUrl.trim(),
+                clientId = oauth.clientId.trim(),
+                clientSecret = oauth.clientSecret.trim(),
+                refreshToken = oauth.refreshToken.trim()
+            )
+        )
+
+        private fun StorageConfig.Gcs.trimmed() = copy(
+            bucket = bucket.trim(),
+            publicUrlPrefix = publicUrlPrefix.trim(),
+            projectId = projectId?.trim(),
+            credentialsPath = credentialsPath?.trim(),
+            credentialsJson = credentialsJson?.trim()
+        )
 
         private inline fun <reified T : Enum<T>> ApplicationConfig.enum(path: String, default: T): T {
             val value = propertyOrNull(path)?.getString()?.trim()?.takeIf { it.isNotEmpty() } ?: return default

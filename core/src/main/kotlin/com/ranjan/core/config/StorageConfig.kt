@@ -27,7 +27,12 @@ sealed interface StorageConfig {
     @Serializable
     data class Stratus(
         val bucketUrl: String,
-        val oauth: ZohoOAuth
+        val oauth: ZohoOAuth,
+        val projectId: String? = null,
+        val bucketName: String? = null,
+        val environment: String? = null,
+        val apiDomain: String? = null,
+        val publicRead: Boolean = false
     ) : StorageConfig {
         init {
             require(bucketUrl.isNotBlank()) { "Stratus bucketUrl must not be blank (set STRATUS_BUCKET_URL)" }
