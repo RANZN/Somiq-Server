@@ -2,6 +2,7 @@ package com.ranjan.server.comment
 
 import com.ranjan.core.exception.ForbiddenException
 import com.ranjan.core.exception.ResourceNotFoundException
+import com.ranjan.core.exception.ValidationException
 import com.ranjan.core.model.ErrorResponse
 import com.ranjan.domain.comment.model.CreateCommentRequest
 import com.ranjan.domain.comment.model.UpdateCommentRequest
@@ -13,6 +14,7 @@ import io.ktor.http.HttpStatusCode
 import io.ktor.server.application.ApplicationCall
 import io.ktor.server.request.receive
 import io.ktor.server.response.respond
+import org.slf4j.LoggerFactory
 
 class CommentController(
     private val createCommentUseCase: CreateCommentUseCase,
@@ -21,13 +23,14 @@ class CommentController(
     private val deleteCommentUseCase: DeleteCommentUseCase,
     private val toggleLikeUseCase: ToggleCommentLikeUseCase,
 ) {
+    private val logger = LoggerFactory.getLogger(CommentController::class.java)
 
     suspend fun getComments(call: ApplicationCall) {
-        val postId = call.request.queryParameters["postId"]
-        val reelId = call.request.queryParameters["reelId"]
-        val parentCommentId = call.request.queryParameters["parentCommentId"]
-        val viewerId = call.userIdOrNull()
         val params = call.request.queryParameters
+        val postId = params["postId"]?.takeIf { it.isNotBlank() }
+        val reelId = params["reelId"]?.takeIf { it.isNotBlank() }
+        val parentCommentId = params["parentCommentId"]?.takeIf { it.isNotBlank() }
+        val viewerId = call.userIdOrNull()
 
         if (postId == null && reelId == null) {
             call.respond(HttpStatusCode.BadRequest, ErrorResponse("Either postId or reelId is required"))
@@ -35,19 +38,24 @@ class CommentController(
         }
 
         val pagination = PaginationRequest(
-            cursor = params["after"],
-            limit = params["limit"]?.toIntOrNull() ?: 20
+            cursor = params["after"]?.takeIf { it.isNotBlank() },
+            limit = (params["limit"]?.toIntOrNull() ?: 20).coerceIn(1, 100)
         )
 
         val result = getCommentsUseCase.execute(postId, reelId, parentCommentId, viewerId, pagination)
 
         result.onSuccess { page ->
             call.respond(HttpStatusCode.OK, page)
-        }.onFailure {
-            call.respond(
-                HttpStatusCode.InternalServerError,
-                ErrorResponse("Failed to load comments")
-            )
+        }.onFailure { ex ->
+            when (ex) {
+                is IllegalArgumentException, is ValidationException ->
+                    call.respond(HttpStatusCode.BadRequest, ErrorResponse(ex.message ?: "Invalid request"))
+                else ->
+                    call.respond(
+                        HttpStatusCode.InternalServerError,
+                        ErrorResponse("Failed to load comments")
+                    )
+            }
         }
     }
 
@@ -56,14 +64,6 @@ class CommentController(
             call.userId()
         } catch (_: Exception) {
             call.respond(HttpStatusCode.Unauthorized, ErrorResponse("Login required to comment"))
-            return
-        }
-
-        val postId = call.request.queryParameters["postId"]
-        val reelId = call.request.queryParameters["reelId"]
-
-        if (postId == null && reelId == null) {
-            call.respond(HttpStatusCode.BadRequest, ErrorResponse("Either postId or reelId is required"))
             return
         }
 
@@ -77,15 +77,34 @@ class CommentController(
             return
         }
 
+        val postId = call.request.queryParameters["postId"]?.takeIf { it.isNotBlank() }
+            ?: commentRequest.postId?.takeIf { it.isNotBlank() }
+        val reelId = call.request.queryParameters["reelId"]?.takeIf { it.isNotBlank() }
+            ?: commentRequest.reelId?.takeIf { it.isNotBlank() }
+
+        if (postId == null && reelId == null) {
+            call.respond(HttpStatusCode.BadRequest, ErrorResponse("Either postId or reelId is required"))
+            return
+        }
+
         val result = createCommentUseCase.execute(userId, postId, reelId, commentRequest)
 
         result.onSuccess {
             call.respond(HttpStatusCode.Created, it)
         }.onFailure { ex ->
-            call.respond(
-                HttpStatusCode.BadRequest,
-                ErrorResponse(ex.message ?: "Failed to create comment")
-            )
+            when (ex) {
+                is ForbiddenException, is ResourceNotFoundException -> throw ex
+                is IllegalArgumentException, is ValidationException ->
+                    call.respond(
+                        HttpStatusCode.BadRequest,
+                        ErrorResponse(ex.message ?: "Invalid comment request")
+                    )
+                else ->
+                    call.respond(
+                        HttpStatusCode.InternalServerError,
+                        ErrorResponse("Failed to create comment")
+                    )
+            }
         }
     }
 
@@ -120,10 +139,15 @@ class CommentController(
         }.onFailure { ex ->
             when (ex) {
                 is ForbiddenException, is ResourceNotFoundException -> throw ex
-                else ->
+                is IllegalArgumentException, is ValidationException ->
                     call.respond(
                         HttpStatusCode.BadRequest,
                         ErrorResponse(ex.message ?: "Failed to update comment")
+                    )
+                else ->
+                    call.respond(
+                        HttpStatusCode.InternalServerError,
+                        ErrorResponse("Failed to update comment")
                     )
             }
         }
@@ -152,8 +176,8 @@ class CommentController(
                 is ForbiddenException, is ResourceNotFoundException -> throw ex
                 else ->
                     call.respond(
-                        HttpStatusCode.BadRequest,
-                        ErrorResponse(ex.message ?: "Failed to delete comment")
+                        HttpStatusCode.InternalServerError,
+                        ErrorResponse("Failed to delete comment")
                     )
             }
         }
@@ -177,11 +201,17 @@ class CommentController(
 
         result.onSuccess {
             call.respond(HttpStatusCode.OK, it)
-        }.onFailure {
-            call.respond(
-                HttpStatusCode.InternalServerError,
-                ErrorResponse("Failed to update like status")
-            )
+        }.onFailure { ex ->
+            when (ex) {
+                is ResourceNotFoundException -> throw ex
+                else -> {
+                    logger.error("Failed to toggle comment like for commentId={}", commentId, ex)
+                    call.respond(
+                        HttpStatusCode.InternalServerError,
+                        ErrorResponse("Failed to update like status")
+                    )
+                }
+            }
         }
     }
 }

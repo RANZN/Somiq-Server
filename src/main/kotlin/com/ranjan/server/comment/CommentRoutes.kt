@@ -15,7 +15,9 @@ fun Application.commentRoutes() {
     val commentController by inject<CommentController>()
     routing {
         route("/v1/comments") {
-            get { commentController.getComments(call) }
+            authenticate(JwtConfig.NAME, optional = true) {
+                get { commentController.getComments(call) }
+            }
 
             authenticate(JwtConfig.NAME) {
                 post { commentController.createComment(call) }
