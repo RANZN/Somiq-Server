@@ -15,6 +15,10 @@ class UpdateCommentUseCase(
         commentId: String,
         request: UpdateCommentRequest
     ): Result<CommentResponse> = runCatching {
+        if (request.content.isBlank()) {
+            throw IllegalArgumentException("Comment content cannot be empty")
+        }
+
         val existing = commentRepository.getCommentById(commentId, userId)
             ?: throw ResourceNotFoundException("Comment not found")
 

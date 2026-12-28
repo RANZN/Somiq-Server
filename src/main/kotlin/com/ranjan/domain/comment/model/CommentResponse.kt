@@ -13,7 +13,6 @@ data class CommentResponse(
     val authorName: String,
     val authorUsername: String?,
     val authorProfilePictureUrl: String?,
-    @Serializable(with = UUIDSerializer::class)
     val parentCommentId: String? = null,
     val createdAt: Long,
     val updatedAt: Long?,

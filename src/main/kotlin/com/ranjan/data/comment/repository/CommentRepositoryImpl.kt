@@ -28,16 +28,20 @@ class CommentRepositoryImpl(
         request: CreateCommentRequest
     ): CommentResponse = db.dbQuery {
         val commentId = UUID.randomUUID().toString()
+        val now = timeProvider.nowMillis()
+        val normalizedPostId = postId?.takeIf { it.isNotBlank() }
+        val normalizedReelId = reelId?.takeIf { it.isNotBlank() }
+        val normalizedParentCommentId = request.parentCommentId?.takeIf { it.isNotBlank() }
 
         CommentTable.insert { row ->
             row[CommentTable.commentId] = commentId
             row[CommentTable.content] = request.content
             row[CommentTable.authorId] = userId
-            row[CommentTable.postId] = postId
-            row[CommentTable.reelId] = reelId
-            row[CommentTable.parentCommentId] = request.parentCommentId
-            row[CommentTable.createdAt] = timeProvider.nowMillis()
-            row[CommentTable.updatedAt] = timeProvider.nowMillis()
+            row[CommentTable.postId] = normalizedPostId
+            row[CommentTable.reelId] = normalizedReelId
+            row[CommentTable.parentCommentId] = normalizedParentCommentId
+            row[CommentTable.createdAt] = now
+            row[CommentTable.updatedAt] = now
         }
 
         buildCommentResponse(commentId, viewerId = userId)
@@ -50,16 +54,20 @@ class CommentRepositoryImpl(
         viewerId: UUID?,
         pagination: PaginationRequest
     ): PaginationResult<CommentResponse> = db.dbQuery {
+        val normalizedPostId = postId?.takeIf { it.isNotBlank() }
+        val normalizedReelId = reelId?.takeIf { it.isNotBlank() }
+        val normalizedParentCommentId = parentCommentId?.takeIf { it.isNotBlank() }
+
         val query = CommentTable.selectAll()
 
         when {
-            postId != null -> query.andWhere { CommentTable.postId eq postId }
-            reelId != null -> query.andWhere { CommentTable.reelId eq reelId }
+            normalizedPostId != null -> query.andWhere { CommentTable.postId eq normalizedPostId }
+            normalizedReelId != null -> query.andWhere { CommentTable.reelId eq normalizedReelId }
             else -> throw IllegalArgumentException("Either postId or reelId must be provided")
         }
 
-        if (parentCommentId != null) {
-            query.andWhere { CommentTable.parentCommentId eq parentCommentId }
+        if (normalizedParentCommentId != null) {
+            query.andWhere { CommentTable.parentCommentId eq normalizedParentCommentId }
         } else {
             query.andWhere { CommentTable.parentCommentId.isNull() }
         }
@@ -81,7 +89,13 @@ class CommentRepositoryImpl(
             .groupBy(CommentLikeTable.commentId)
             .associate { row -> row[CommentLikeTable.commentId] to row[CommentLikeTable.commentId.count()] }
 
-        val repliesCounts = commentIds.associateWith { getRepliesCount(it) }
+        val repliesCounts = CommentTable.select(CommentTable.parentCommentId, CommentTable.commentId.count())
+            .where { CommentTable.parentCommentId inList commentIds }
+            .groupBy(CommentTable.parentCommentId)
+            .mapNotNull { row ->
+                row[CommentTable.parentCommentId]?.let { it to row[CommentTable.commentId.count()] }
+            }
+            .toMap()
 
         val userLikes = viewerId?.let {
             CommentLikeTable.selectAll().where { (CommentLikeTable.userId eq it) and (CommentLikeTable.commentId inList commentIds) }
@@ -147,6 +161,14 @@ class CommentRepositoryImpl(
     }
 
     override suspend fun toggleLike(userId: UUID, commentId: String): CommentResponse = db.dbQuery {
+        val commentExists = CommentTable.selectAll()
+            .where { CommentTable.commentId eq commentId }
+            .limit(1)
+            .any()
+        if (!commentExists) {
+            throw ResourceNotFoundException("Comment not found")
+        }
+
         val alreadyLiked = CommentLikeTable.selectAll()
             .where { (CommentLikeTable.userId eq userId) and (CommentLikeTable.commentId eq commentId) }
             .limit(1).any()
@@ -154,7 +176,7 @@ class CommentRepositoryImpl(
         if (alreadyLiked) {
             CommentLikeTable.deleteWhere { (CommentLikeTable.userId eq userId) and (CommentLikeTable.commentId eq commentId) }
         } else {
-            CommentLikeTable.insertIgnore {
+            CommentLikeTable.insert {
                 it[CommentLikeTable.userId] = userId
                 it[CommentLikeTable.commentId] = commentId
             }
@@ -167,7 +189,8 @@ class CommentRepositoryImpl(
         CommentTable.selectAll().where { CommentTable.parentCommentId eq commentId }.count()
     }
 
-    private suspend fun buildCommentResponse(commentId: String, viewerId: UUID? = null): CommentResponse = db.dbQuery {
+    // Must run inside an active db.dbQuery transaction so uncommitted inserts/updates are visible.
+    private fun buildCommentResponse(commentId: String, viewerId: UUID? = null): CommentResponse {
         val comment = (CommentTable innerJoin UserTable)
             .selectAll()
             .where { CommentTable.commentId eq commentId }
@@ -179,7 +202,7 @@ class CommentRepositoryImpl(
             CommentLikeTable.selectAll().where { (CommentLikeTable.commentId eq commentId) and (CommentLikeTable.userId eq it) }.any()
         } ?: false
 
-        CommentResponse(
+        return CommentResponse(
             commentId = commentId,
             content = comment[CommentTable.content],
             authorId = comment[CommentTable.authorId],
