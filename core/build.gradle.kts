@@ -24,6 +24,7 @@ dependencies {
     api(libs.ktor.serialization.kotlinx.json)
     api(libs.ktor.server.cors)
     api(libs.ktor.server.status.pages)
+    api(libs.ktor.server.websockets)
     api(libs.ktor.server.io)
     api(libs.auth0.jwt)
     api(libs.google.cloud.storage)

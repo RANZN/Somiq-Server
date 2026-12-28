@@ -16,6 +16,9 @@ import org.koin.dsl.module
 import org.koin.dsl.onClose
 
 private val StorageHttpClient = named("storage")
+val ChatMediaStorageQualifier = named("chat-media")
+private const val CHAT_UPLOADS_DIR = "chat-uploads"
+
 val storageModule = module {
     single<StorageConfig> { get<AppConfig>().storage }
 
@@ -41,6 +44,14 @@ val storageModule = module {
             )
 
             StorageConfig.Local -> LocalMediaStorageService()
+        }
+    }
+
+    single<MediaStorageService>(ChatMediaStorageQualifier) {
+        when (get<StorageConfig>()) {
+            StorageConfig.Local -> LocalMediaStorageService(uploadsDir = CHAT_UPLOADS_DIR)
+            is StorageConfig.Stratus,
+            is StorageConfig.Gcs -> get<MediaStorageService>()
         }
     }
 }

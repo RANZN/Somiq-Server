@@ -14,3 +14,6 @@ class ForbiddenException(message: String) : RuntimeException(message)
 
 /** Input validation failed (HTTP 400). */
 class ValidationException(message: String) : RuntimeException(message)
+
+/** Uploaded media exceeds allowed size (HTTP 413). */
+class PayloadTooLargeException(message: String) : RuntimeException(message)

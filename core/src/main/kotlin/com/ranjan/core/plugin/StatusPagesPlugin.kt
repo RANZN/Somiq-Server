@@ -2,6 +2,7 @@ package com.ranjan.core.plugin
 
 import com.ranjan.core.exception.ForbiddenException
 import com.ranjan.core.exception.InvalidUserIdException
+import com.ranjan.core.exception.PayloadTooLargeException
 import com.ranjan.core.exception.ResourceNotFoundException
 import com.ranjan.core.exception.UnauthorizedException
 import com.ranjan.core.exception.ValidationException
@@ -39,6 +40,13 @@ fun Application.configureExceptionHandling() {
             call.respond(
                 HttpStatusCode.BadRequest,
                 ErrorResponse(cause.message ?: "Invalid request")
+            )
+        }
+
+        exception<PayloadTooLargeException> { call, cause ->
+            call.respond(
+                HttpStatusCode.PayloadTooLarge,
+                ErrorResponse(cause.message ?: "Payload too large")
             )
         }
 

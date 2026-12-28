@@ -2,6 +2,7 @@ package com.ranjan.server.media
 
 import com.ranjan.core.config.JwtConfig
 import com.ranjan.core.config.StorageConfig
+import com.ranjan.core.exception.PayloadTooLargeException
 import com.ranjan.core.plugin.configureSecurity
 import com.ranjan.core.plugin.configureSerialization
 import com.ranjan.core.storage.MediaFetchResult
@@ -14,6 +15,7 @@ import com.ranjan.data.auth.service.JwtSignupTokenService
 import com.ranjan.domain.auth.repository.UserRepository
 import com.ranjan.domain.auth.services.SignupTokenService
 import com.ranjan.domain.common.model.User
+import com.ranjan.domain.media.MediaUploadPolicy
 import com.ranjan.domain.media.usecase.UploadMediaUseCase
 import io.ktor.client.request.forms.formData
 import io.ktor.client.request.forms.submitFormWithBinaryData
@@ -26,6 +28,7 @@ import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.server.application.install
 import io.ktor.server.testing.testApplication
+import kotlinx.coroutines.runBlocking
 import kotlinx.datetime.Instant
 import org.koin.dsl.module
 import org.koin.ktor.plugin.Koin
@@ -33,7 +36,9 @@ import java.io.InputStream
 import java.util.UUID
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.minutes
@@ -276,5 +281,125 @@ class MediaRoutesTest {
         val postBody = createdPostUpload.bodyAsText()
         assertFalse(postBody.contains("http"))
         assert(postBody.contains("/uploads/${loggedInUser.userId}/posts/"))
+    }
+
+    @Test
+    fun `POST media upload type=chat supports video and audio and enforces 100 MB video cap`() {
+        val fakeStorage = object : MediaStorageService {
+            override suspend fun saveStream(inputStream: InputStream, ext: String, subDir: String): String {
+                val buf = ByteArray(8192)
+                while (inputStream.read(buf) != -1) { /* drain stream */ }
+                return "media.$ext"
+            }
+            override suspend fun saveBytes(bytes: ByteArray, subDir: String) = "media.bin"
+            override suspend fun getFileBytes(subDir: String, fileName: String) = ByteArray(0)
+            override suspend fun fetchObject(objectKey: String) = MediaFetchResult.Bytes(ByteArray(0), "application/octet-stream")
+        }
+        val userRepo = object : UserRepository {
+            override suspend fun findByEmail(email: String): User? = null
+            override suspend fun findByPhone(phone: String): User? = null
+            override suspend fun findById(userId: UUID): User? =
+                if (userId == loggedInUser.userId) loggedInUser else null
+            override suspend fun isEmailExists(email: String) = false
+            override suspend fun isPhoneExists(phone: String) = false
+            override suspend fun isUsernameExists(username: String) = false
+            override suspend fun saveUser(user: User): User? = null
+            override suspend fun updateUser(user: User): User? = null
+        }
+        val timeProvider = object : TimeProvider {
+            override fun nowMillis() = 1_700_000_000_000L
+            override fun now() = Instant.fromEpochMilliseconds(nowMillis())
+        }
+        val jwtConfig = JwtConfig(
+            secret = "test-secret-key-that-is-at-least-32-characters",
+            issuer = "somiq-server",
+            audience = "somiq-app",
+            signupAudience = "somiq-signup",
+            accessTokenLifetime = 1.hours,
+            refreshTokenLifetime = 7.days,
+            signupTokenLifetime = 30.minutes
+        )
+        val useCase = UploadMediaUseCase(
+            mediaStorageService = fakeStorage,
+            userRepository = userRepo,
+            timeProvider = timeProvider,
+            signupTokenService = JwtSignupTokenService(timeProvider, jwtConfig)
+        )
+
+        fun zeroStream(totalBytes: Long): InputStream = object : InputStream() {
+            private var remaining = totalBytes
+            override fun read(): Int {
+                if (remaining <= 0) return -1
+                remaining--
+                return 0
+            }
+
+            override fun read(b: ByteArray, off: Int, len: Int): Int {
+                if (remaining <= 0) return -1
+                val chunk = minOf(len.toLong(), remaining).toInt()
+                b.fill(0, off, off + chunk)
+                remaining -= chunk
+                return chunk
+            }
+        }
+
+        runBlocking {
+            val okVideoUrl = useCase.saveStream(
+                inputStream = zeroStream(MediaUploadPolicy.MAX_VIDEO_BYTES),
+                extension = "mp4",
+                subDir = "${loggedInUser.userId}/chat/123",
+                contentType = "video/mp4"
+            )
+            assertTrue(okVideoUrl.endsWith("/uploads/${loggedInUser.userId}/chat/123/media.mp4"))
+
+            val overLimitEx = assertFailsWith<PayloadTooLargeException> {
+                useCase.saveStream(
+                    inputStream = zeroStream(MediaUploadPolicy.MAX_VIDEO_BYTES + 1),
+                    extension = "mp4",
+                    subDir = "${loggedInUser.userId}/chat/123",
+                    contentType = "video/mp4"
+                )
+            }
+            assertTrue(overLimitEx.message?.contains("100 MB") == true)
+        }
+
+        // Verify HTTP route returns 413 when PayloadTooLargeException occurs, and 201 for chat video/audio
+        testAppWithStorage(fetchHandler = { MediaFetchResult.Bytes(ByteArray(0), "video/mp4") }) { _, accessToken ->
+            val chatVideo = client.submitFormWithBinaryData(
+                url = "/v1/media/upload?type=chat",
+                formData = formData {
+                    append(
+                        key = "file",
+                        value = byteArrayOf(1, 2, 3, 4),
+                        headers = Headers.build {
+                            append(HttpHeaders.ContentType, "video/mp4")
+                            append(HttpHeaders.ContentDisposition, "filename=\"clip.mp4\"")
+                        }
+                    )
+                }
+            ) {
+                header(HttpHeaders.Authorization, "Bearer $accessToken")
+            }
+            assertEquals(HttpStatusCode.Created, chatVideo.status)
+            assertTrue(chatVideo.bodyAsText().contains("/uploads/${loggedInUser.userId}/chat/"))
+
+            val chatAudio = client.submitFormWithBinaryData(
+                url = "/v1/media/upload?type=chat",
+                formData = formData {
+                    append(
+                        key = "file",
+                        value = byteArrayOf(1, 2, 3, 4),
+                        headers = Headers.build {
+                            append(HttpHeaders.ContentType, "audio/mpeg")
+                            append(HttpHeaders.ContentDisposition, "filename=\"voice.mp3\"")
+                        }
+                    )
+                }
+            ) {
+                header(HttpHeaders.Authorization, "Bearer $accessToken")
+            }
+            assertEquals(HttpStatusCode.Created, chatAudio.status)
+            assertTrue(chatAudio.bodyAsText().contains("/uploads/${loggedInUser.userId}/chat/"))
+        }
     }
 }

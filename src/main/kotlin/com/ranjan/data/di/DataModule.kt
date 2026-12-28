@@ -1,11 +1,13 @@
 package com.ranjan.data.di
 
+import com.ranjan.chat.domain.repository.ChatUserLookup
 import com.ranjan.data.account.repository.AccountRepositoryImpl
 import com.ranjan.data.auth.repository.RefreshTokenRepoImpl
 import com.ranjan.data.auth.repository.UserRepositoryImpl
 import com.ranjan.data.auth.service.JwtAuthTokenService
 import com.ranjan.data.auth.service.JwtRefreshTokenService
 import com.ranjan.data.auth.service.JwtSignupTokenService
+import com.ranjan.data.chat.UserTableChatLookup
 import com.ranjan.data.collection.repository.CollectionRepositoryImpl
 import com.ranjan.data.comment.repository.CommentRepositoryImpl
 import com.ranjan.data.notification.repository.NotificationRepositoryImpl
@@ -44,4 +46,5 @@ val dataModule = module {
     singleOf(::CollectionRepositoryImpl) { bind<CollectionRepository>() }
     singleOf(::SearchRepositoryImpl) { bind<SearchRepository>() }
     singleOf(::AccountRepositoryImpl) { bind<AccountRepository>() }
+    singleOf(::UserTableChatLookup) { bind<ChatUserLookup>() }
 }

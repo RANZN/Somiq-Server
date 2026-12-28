@@ -1,17 +1,24 @@
 package com.ranjan.chat.websocket
 
-import io.ktor.server.websocket.*
-import kotlinx.coroutines.flow.MutableSharedFlow
-import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.receiveAsFlow
 
 class ChatConnection(
-    val session: DefaultWebSocketServerSession,
     val userId: String
 ) {
-    private val _events = MutableSharedFlow<SocketEvent>()
-    val events = _events.asSharedFlow()
+    private val _events = Channel<SocketEvent>(
+        capacity = 128,
+        onBufferOverflow = BufferOverflow.DROP_OLDEST
+    )
+    val events: Flow<SocketEvent> = _events.receiveAsFlow()
 
     suspend fun send(event: SocketEvent) {
-        _events.emit(event)
+        _events.send(event)
+    }
+
+    fun close() {
+        _events.close()
     }
 }

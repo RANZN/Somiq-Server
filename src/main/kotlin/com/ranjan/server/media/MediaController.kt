@@ -1,12 +1,14 @@
 package com.ranjan.server.media
 
 import com.ranjan.core.exception.ForbiddenException
+import com.ranjan.core.exception.PayloadTooLargeException
 import com.ranjan.core.exception.ResourceNotFoundException
 import com.ranjan.core.exception.UnauthorizedException
 import com.ranjan.core.model.ErrorResponse
 import com.ranjan.core.storage.MediaFetchResult
 import com.ranjan.core.storage.MediaPaths
 import com.ranjan.core.storage.stratus.StratusHttpException
+import com.ranjan.domain.media.MediaUploadPolicy
 import com.ranjan.domain.media.model.UploadResponse
 import com.ranjan.domain.media.usecase.UploadMediaUseCase
 import com.ranjan.server.common.extension.getExtension
@@ -56,17 +58,21 @@ class MediaController(
 
         var uploadedUrl: String? = null
         var errorMessage: String? = null
+        var tooLargeMessage: String? = null
 
         try {
-            val multipart = call.receiveMultipart()
+            val multipart = call.receiveMultipart(formFieldLimit = MediaUploadPolicy.MAX_VIDEO_BYTES)
             multipart.forEachPart { part ->
                 when (part) {
                     is PartData.FileItem -> {
                         try {
                             val ext = part.getExtension()
+                            val partContentType = part.contentType?.let { "${it.contentType}/${it.contentSubtype}" }
                             part.provider().toInputStream().use { stream ->
-                                uploadedUrl = uploadMediaUseCase.saveStream(stream, ext, subDir)
+                                uploadedUrl = uploadMediaUseCase.saveStream(stream, ext, subDir, partContentType)
                             }
+                        } catch (e: PayloadTooLargeException) {
+                            tooLargeMessage = e.message ?: "File exceeds maximum allowed size"
                         } catch (e: Exception) {
                             logger.error("Media upload FileItem failed for subDir={}", subDir, e)
                             errorMessage = e.message ?: "Upload failed"
@@ -84,6 +90,13 @@ class MediaController(
         }
 
         when {
+            tooLargeMessage != null -> {
+                call.respond(
+                    HttpStatusCode.PayloadTooLarge,
+                    ErrorResponse(tooLargeMessage)
+                )
+            }
+
             errorMessage != null -> {
                 call.respond(
                     HttpStatusCode.BadRequest,
@@ -108,6 +121,10 @@ class MediaController(
         val segments = call.parameters.getAll("path").orEmpty()
         if (segments.isEmpty() || segments.any { it.isBlank() || it == "." || it == ".." || it.contains('\\') }) {
             call.respond(HttpStatusCode.BadRequest, ErrorResponse("Invalid media path"))
+            return
+        }
+        if (segments.firstOrNull() == "private-chat") {
+            call.respond(HttpStatusCode.Forbidden, ErrorResponse("Use conversation media endpoint for chat media"))
             return
         }
         val objectKey = MediaPaths.objectKey("", segments.joinToString("/"))

@@ -7,5 +7,7 @@ import kotlinx.serialization.Serializable
 data class ConversationParticipant(
     val conversationId: String,
     val userId: String,
-    val joinedAt: Instant
+    val joinedAt: Instant,
+    val lastReadMessageId: String? = null,
+    val lastReadAt: Instant? = null
 )

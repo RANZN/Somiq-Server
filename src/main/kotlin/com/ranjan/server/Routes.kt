@@ -1,5 +1,7 @@
 package com.ranjan.server
 
+import com.ranjan.chat.api.chatKeyRoutes
+import com.ranjan.chat.api.chatMediaRoutes
 import com.ranjan.chat.api.chatSocketRoutes
 import com.ranjan.chat.api.conversationRoutes
 import com.ranjan.chat.api.messageRoutes
@@ -17,6 +19,7 @@ import com.ranjan.server.story.storyRoutes
 import com.ranjan.server.system.systemRoutes
 import io.ktor.server.application.Application
 import io.ktor.server.auth.authenticate
+import io.ktor.server.routing.route
 import io.ktor.server.routing.routing
 
 fun Application.configureRoutes() {
@@ -34,9 +37,13 @@ fun Application.configureRoutes() {
 
     routing {
         authenticate(JwtConfig.NAME) {
-            chatSocketRoutes()
-            conversationRoutes()
-            messageRoutes()
+            route("/v1") {
+                chatSocketRoutes()
+                chatKeyRoutes()
+                chatMediaRoutes()
+                conversationRoutes()
+                messageRoutes()
+            }
         }
     }
 }

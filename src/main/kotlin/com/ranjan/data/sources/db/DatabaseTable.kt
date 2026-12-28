@@ -9,6 +9,7 @@ import com.ranjan.data.reel.model.ReelBookmarkTable
 import com.ranjan.data.reel.model.ReelLikeTable
 import com.ranjan.data.reel.model.ReelTable
 import com.ranjan.data.reel.model.ReelViewTable
+import com.ranjan.chat.data.entity.ChatTables
 import com.ranjan.data.account.model.FollowTable
 import com.ranjan.data.comment.model.CommentTable
 import com.ranjan.data.comment.model.CommentLikeTable
@@ -26,4 +27,6 @@ val NotificationTables = listOf(NotificationTable)
 val StoryTables = listOf(StoryTable, StoryViewTable)
 val CollectionTables = listOf(CollectionTable, CollectionItemTable)
 val AccountTables = listOf(FollowTable)
-val AllTables = AuthTables + PostTables + ReelTables + CommentTables + NotificationTables + StoryTables + CollectionTables + AccountTables
+val CoreSchemaTables = AuthTables + PostTables + ReelTables + CommentTables + NotificationTables + StoryTables + CollectionTables + AccountTables
+val MigratableSchemaTables = ChatTables
+val AllTables = CoreSchemaTables + MigratableSchemaTables

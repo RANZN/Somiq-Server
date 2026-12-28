@@ -9,6 +9,7 @@ object ConversationTable : Table("conversations") {
     val type = enumeration("type", ConversationType::class)
     val title = varchar("title", 255).nullable()
     val createdAt = timestamp("created_at")
+    val updatedAt = timestamp("updated_at")
 
     override val primaryKey = PrimaryKey(id)
 }
