@@ -1,18 +1,22 @@
 package com.ranjan.domain.media.usecase
 
 import com.ranjan.core.exception.ForbiddenException
+import com.ranjan.core.exception.PayloadTooLargeException
 import com.ranjan.core.exception.ResourceNotFoundException
 import com.ranjan.core.exception.UnauthorizedException
 import com.ranjan.core.storage.MediaFetchResult
 import com.ranjan.core.storage.MediaStorageService
+import com.ranjan.core.storage.SizeLimitedInputStream
+import com.ranjan.core.util.FileFormatDetector
 import com.ranjan.core.util.TimeProvider
 import com.ranjan.domain.auth.repository.UserRepository
 import com.ranjan.domain.auth.services.SignupTokenService
 import com.ranjan.domain.media.MediaUploadPaths
+import com.ranjan.domain.media.MediaUploadPolicy
 import java.io.InputStream
 import java.util.UUID
 
-/** Resolves canonical upload directories, stores media streams/bytes, and fetches stored objects. */
+/** Resolves canonical upload directories, enforces size policies, stores media, and fetches objects. */
 class UploadMediaUseCase(
     private val mediaStorageService: MediaStorageService,
     private val userRepository: UserRepository,
@@ -49,8 +53,13 @@ class UploadMediaUseCase(
         inputStream: InputStream,
         extension: String,
         subDir: String,
+        contentType: String? = null,
     ): String {
-        val fileName = mediaStorageService.saveStream(inputStream, extension, subDir)
+        val category = MediaUploadPolicy.resolveCategory(extension, contentType)
+        val maxBytes = MediaUploadPolicy.maxBytesFor(category)
+        val limitMessage = MediaUploadPolicy.limitMessageFor(category)
+        val boundedStream = SizeLimitedInputStream(inputStream, maxBytes, limitMessage)
+        val fileName = mediaStorageService.saveStream(boundedStream, extension, subDir)
         return mediaStorageService.getUrlForFile(subDir, fileName)
     }
 
@@ -58,6 +67,12 @@ class UploadMediaUseCase(
         bytes: ByteArray,
         subDir: String,
     ): String {
+        val ext = FileFormatDetector.detectExtension(bytes)
+        val category = MediaUploadPolicy.resolveCategory(ext)
+        val maxBytes = MediaUploadPolicy.maxBytesFor(category)
+        if (bytes.size > maxBytes) {
+            throw PayloadTooLargeException(MediaUploadPolicy.limitMessageFor(category))
+        }
         val fileName = mediaStorageService.saveBytes(bytes, subDir)
         return mediaStorageService.getUrlForFile(subDir, fileName)
     }

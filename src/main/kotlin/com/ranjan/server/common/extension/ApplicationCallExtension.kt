@@ -102,7 +102,19 @@ fun PartData.FileItem.getExtension(): String {
         if (contentType != null) {
             val subtype = contentType.contentSubtype.lowercase()
             when (contentType.contentType.lowercase()) {
-                "video" -> if (subtype == "quicktime") "mov" else subtype.takeIf { it.isNotEmpty() } ?: "mp4"
+                "video" -> when (subtype) {
+                    "quicktime" -> "mov"
+                    "x-matroska" -> "mkv"
+                    "3gpp" -> "3gp"
+                    "x-m4v" -> "m4v"
+                    else -> subtype.takeIf { it.isNotEmpty() } ?: "mp4"
+                }
+                "audio" -> when (subtype) {
+                    "mpeg" -> "mp3"
+                    "x-m4a", "mp4" -> "m4a"
+                    "x-wav" -> "wav"
+                    else -> subtype.takeIf { it.isNotEmpty() } ?: "m4a"
+                }
                 "image" -> if (subtype == "jpeg") "jpg" else subtype.takeIf { it.isNotEmpty() } ?: "jpg"
                 else -> subtype.takeIf { it.isNotEmpty() } ?: "jpg"
             }

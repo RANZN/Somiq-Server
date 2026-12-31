@@ -25,6 +25,13 @@ class MediaUploadPathsTest {
             "/uploads/$userId/posts/12345/photo.png"
         )
 
+        val chatSubDir = MediaUploadPaths.forAuthenticatedUser(userId, MediaUploadPaths.TYPE_CHAT, "12345")
+        assertEquals("$userId/chat/12345", chatSubDir)
+        assertEquals(
+            "/uploads/$userId/chat/12345/clip.mp4",
+            MediaPaths.publicPath(chatSubDir, "clip.mp4")
+        )
+
         val signupSubDir = MediaUploadPaths.signupProfilePicSubDir("+91-9999999999")
         assertEquals("signup/919999999999/profile_pic", signupSubDir)
         assertEquals(

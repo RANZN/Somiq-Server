@@ -1,5 +1,6 @@
 package com.ranjan
 
+import com.ranjan.chat.di.chatModule
 import com.ranjan.core.config.AppConfig
 import com.ranjan.core.di.configModule
 import com.ranjan.core.di.coreModule
@@ -7,6 +8,7 @@ import com.ranjan.core.plugin.configureCORS
 import com.ranjan.core.plugin.configureExceptionHandling
 import com.ranjan.core.plugin.configureSecurity
 import com.ranjan.core.plugin.configureSerialization
+import com.ranjan.core.plugin.configureWebSockets
 import com.ranjan.data.di.dataModule
 import com.ranjan.data.sources.db.SchemaInitializer
 import com.ranjan.domain.di.domainModule
@@ -28,6 +30,7 @@ fun Application.module() {
     configureKoin(config)
     configureDatabase()
     configureSerialization()
+    configureWebSockets()
     configureSecurity(config.jwt)
     configureRoutes()
     configureExceptionHandling()
@@ -37,7 +40,7 @@ fun Application.module() {
 fun Application.configureKoin(config: AppConfig) {
     install(Koin) {
         printLogger()
-        modules(configModule(config), coreModule, dataModule, domainModule, appModule)
+        modules(configModule(config), coreModule, dataModule, domainModule, chatModule, appModule)
     }
 }
 

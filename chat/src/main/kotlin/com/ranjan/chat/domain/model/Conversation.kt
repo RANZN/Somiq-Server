@@ -14,5 +14,9 @@ data class Conversation(
     val id: String,
     val type: ConversationType,
     val title: String?,
-    val createdAt: Instant
+    val createdAt: Instant,
+    val updatedAt: Instant = createdAt,
+    val participantIds: List<String> = emptyList(),
+    val lastMessage: Message? = null,
+    val unreadCount: Long = 0L
 )

@@ -1,5 +1,6 @@
 package com.ranjan.core.storage.local
 
+import com.ranjan.core.exception.PayloadTooLargeException
 import com.ranjan.core.storage.MediaFetchResult
 import com.ranjan.core.storage.MediaPaths
 import com.ranjan.core.storage.MediaStorageService
@@ -13,10 +14,11 @@ import java.io.InputStream
 import java.util.UUID
 
 class LocalMediaStorageService(
-    private val uploadsDir: String = MediaPaths.UPLOADS_DIR
+    private val uploadsDir: String = MediaPaths.UPLOADS_DIR,
+    private val maxFileSizeBytes: Long = DEFAULT_MAX_FILE_SIZE_BYTES
 ) : MediaStorageService {
     companion object {
-        private const val MAX_FILE_SIZE = 10 * 1024 * 1024L // 10 MB
+        const val DEFAULT_MAX_FILE_SIZE_BYTES = 100L * 1024 * 1024 // 100 MB
     }
 
     override suspend fun saveStream(inputStream: InputStream, ext: String, subDir: String): String = withContext(Dispatchers.IO) {
@@ -35,11 +37,11 @@ class LocalMediaStorageService(
                 while (true) {
                     val read = inputStream.read(buffer)
                     if (read == -1) break
-                    outputStream.write(buffer, 0, read)
                     totalBytesWritten += read
-                    if (totalBytesWritten > MAX_FILE_SIZE) {
-                        throw IllegalArgumentException("File too large")
+                    if (totalBytesWritten > maxFileSizeBytes) {
+                        throw PayloadTooLargeException("File exceeds maximum allowed size")
                     }
+                    outputStream.write(buffer, 0, read)
                 }
             }
         } catch (e: Exception) {
@@ -54,13 +56,13 @@ class LocalMediaStorageService(
         if (!dir.exists()) {
             dir.mkdirs()
         }
+        if (bytes.size > maxFileSizeBytes) {
+            throw PayloadTooLargeException("File exceeds maximum allowed size")
+        }
         val ext = FileFormatDetector.detectExtension(bytes)
         val name = "${UUID.randomUUID()}.$ext"
         val file = File(dir, name)
 
-        if (bytes.size > MAX_FILE_SIZE) {
-            throw IllegalArgumentException("File too large")
-        }
         file.writeBytes(bytes)
         file.name
     }

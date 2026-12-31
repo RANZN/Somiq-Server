@@ -61,4 +61,28 @@ class FileFormatDetectorTest {
         System.arraycopy(ftyp, 0, mp4Bytes, 4, 4)
         assertEquals("mp4", FileFormatDetector.detectExtension(mp4Bytes))
     }
+
+    @Test
+    fun `test audio and video format detection`() {
+        val wavBytes = "RIFF\u0000\u0000\u0000\u0000WAVE".toByteArray(Charsets.US_ASCII)
+        assertEquals("wav", FileFormatDetector.detectExtension(wavBytes))
+
+        val mp3Bytes = "ID3\u0003\u0000\u0000\u0000\u0000\u0000\u0000".toByteArray(Charsets.US_ASCII)
+        assertEquals("mp3", FileFormatDetector.detectExtension(mp3Bytes))
+
+        val oggBytes = "OggS\u0000\u0002\u0000\u0000\u0000\u0000".toByteArray(Charsets.US_ASCII)
+        assertEquals("ogg", FileFormatDetector.detectExtension(oggBytes))
+
+        val movBytes = ByteArray(16)
+        System.arraycopy("ftypqt  ".toByteArray(Charsets.US_ASCII), 0, movBytes, 4, 8)
+        assertEquals("mov", FileFormatDetector.detectExtension(movBytes))
+
+        val webmBytes = byteArrayOf(0x1A, 0x45, 0xDF.toByte(), 0xA3.toByte(), 0, 0, 0, 0, 0, 0)
+        assertEquals("webm", FileFormatDetector.detectExtension(webmBytes))
+
+        assertEquals("audio/mpeg", MimeTypeResolver.resolveContentType("mp3"))
+        assertEquals("audio/mp4", MimeTypeResolver.resolveContentType("m4a"))
+        assertEquals("video/mp4", MimeTypeResolver.resolveContentType("mp4"))
+        assertEquals("video/quicktime", MimeTypeResolver.resolveContentType("mov"))
+    }
 }
